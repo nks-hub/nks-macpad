@@ -125,6 +125,7 @@ When reporting a bug, include the macOS version, architecture, app revision and 
 
 - 📧 **Email:** dev@nks-hub.cz
 - 🐛 **Bug reports:** [GitHub Issues](https://github.com/nks-hub/nks-macpad/issues)
+- ⭐ **Stars:** if you use MacPad, a star on GitHub helps other people find it.
 
 ## License
 
