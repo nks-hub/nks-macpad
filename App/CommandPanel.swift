@@ -5,6 +5,15 @@ struct CommandChoice {
     let action: () -> Void
 }
 
+/// NSTableView on macOS 27 consumes Escape itself, so the panel never received cancelOperation(_:).
+final class CommandTable: NSTableView {
+    var onCancel: (() -> Void)?
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 { onCancel?() } else { super.keyDown(with: event) }
+    }
+    override func cancelOperation(_ sender: Any?) { onCancel?() }
+}
+
 final class ResultButton: NSButton {
     var onClick: (() -> Void)? {
         didSet { target = self; action = #selector(invoke(_:)) }
@@ -16,7 +25,7 @@ final class CommandPanel: NSWindowController, NSTableViewDataSource, NSTableView
     let choices: [CommandChoice]
     var filtered: [CommandChoice]
     let search = NSSearchField()
-    let table = NSTableView()
+    let table = CommandTable()
     weak var editor: EditorWindowController?
     var pendingAction: (() -> Void)?
 
@@ -46,6 +55,7 @@ final class CommandPanel: NSWindowController, NSTableViewDataSource, NSTableView
         table.rowHeight = 28
         table.target = self
         table.doubleAction = #selector(choose(_:))
+        table.onCancel = { [weak self] in self?.dismiss() }
         scroll.documentView = table
         stack.addArrangedSubview(scroll)
         search.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -24).isActive = true
