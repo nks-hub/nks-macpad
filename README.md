@@ -34,6 +34,7 @@
 - ✂️ **Line operations** - Insert date/time, duplicate, move, sort and remove exact duplicates; all undoable
 - 🎨 **Workspace** - Light, dark and system appearance, font, zoom, word wrap, line numbers, focus mode and always-on-top
 - ⚡ **Quick note** - Compact window, optional menu bar item and configurable global shortcut; works only while MacPad is running
+- 🔄 **Updates** - Daily check of GitHub releases; installs after you confirm, only if the download has the installed app's Developer ID signature and passes Gatekeeper, then relaunches with drafts restored
 - 🌐 **Localization** - English and Czech UI
 
 ## Requirements
@@ -96,6 +97,7 @@ The Open dialog includes an encoding selector and a text preview. Automatic mode
 - Saved version history is off by default. Enable it in **Settings → History** and open it from **File → Saved version history**. It stores previous file bytes in the local `History` subfolder without encryption. Limits are applied at launch, when saving and when opening history. Delete one file's history from the File menu or all history from Settings; turning recording off keeps existing versions. Discarded unsaved edits are never archived.
 - **View → Markdown preview** leaves the source unchanged. HTML is shown as text and images as labels; neither loads resources. Only HTTP/HTTPS links are clickable, and they open the system browser after a click. The preview uses Foundation and AppKit without a web view or an additional parser dependency.
 - No account, no cloud sync, no telemetry. Saving into a synced folder works, but concurrent edits can still conflict.
+- Once a day MacPad requests the latest release from `api.github.com`; the request carries no note content. Turn it off in **Settings → Updates**, or use **MacPad → Check for Updates…** manually. An update replaces the app only after you confirm and after its code signature matches the running app's designated requirement. Development builds are not signed, so they only link to the release page.
 
 ## Testing
 
@@ -112,7 +114,7 @@ Cold-start acceptance is still open. After clearing the disk cache on the same M
 
 The `macOS 14 tests` GitHub Actions workflow can be started manually. Revision `49d513c` passed all 143 tests on macOS 14.8.9 ARM with Xcode 16.2 and XcodeGen 2.44.1 ([run](https://github.com/nks-hub/nks-macpad/actions/runs/38153467337)). This is automated coverage, not a repeat of the manual GUI walkthrough. GitHub plans to retire that runner on November 2, 2026; the workflow will need a replacement after that date.
 
-`bash scripts/release.sh --help` describes release packaging. It requires a Developer ID Application identity in `SIGN_IDENTITY` and a notarytool keychain profile in `NOTARY_PROFILE`. The script builds a clean Git revision for Apple Silicon, signs and notarizes it, checks Gatekeeper, then places a ZIP, SHA-256 checksum and revision manifest in `dist`. It does not publish a release. Version 0.1.0 from `3206e99` passed signing, notarization, quarantined launch and replacement of an earlier development build on macOS 15.7.4. That package predates the printing, keyboard navigation and contrast fixes; a release needs a new package from the accepted revision. Remaining release gates are tracked in [TODO.md](TODO.md), including the Windows reference, remaining performance checks and physical keyboards.
+`bash scripts/release.sh --help` describes release packaging. It requires a Developer ID Application identity in `SIGN_IDENTITY` and a notarytool keychain profile in `NOTARY_PROFILE`. The script builds a clean Git revision for Apple Silicon, signs and notarizes it, checks Gatekeeper, then places a ZIP, SHA-256 checksum and revision manifest in `dist`. It does not publish a release. To publish, attach the ZIP to a GitHub release tagged `v<version>` (for example `gh release create v0.2.0 dist/MacPad-0.2.0-arm64-*/MacPad-*.zip`). The in-app updater reads the latest non-draft release and needs an asset named `MacPad-<version>-arm64-*.zip` whose app reports the same version. Version 0.1.0 from `3206e99` passed signing, notarization, quarantined launch and replacement of an earlier development build on macOS 15.7.4. That package predates the printing, keyboard navigation and contrast fixes; a release needs a new package from the accepted revision. Remaining release gates are tracked in [TODO.md](TODO.md), including the Windows reference, remaining performance checks and physical keyboards.
 
 ## Contributing
 

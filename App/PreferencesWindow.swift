@@ -4,7 +4,7 @@ import MacPadCore
 final class PreferencesWindow: NSWindowController {
     unowned let app: AppDelegate
     let restore = NSButton(checkboxWithTitle: L("Obnovovat rozepsané poznámky", "Restore drafts on launch"), target: nil, action: nil)
-    let sections = NSSegmentedControl(labels: [L("Editor", "Editor"), L("Vzhled", "Appearance"), L("Obnova a zkratky", "Recovery and shortcuts"), L("Historie", "History")],
+    let sections = NSSegmentedControl(labels: [L("Editor", "Editor"), L("Vzhled", "Appearance"), L("Obnova a zkratky", "Recovery and shortcuts"), L("Historie", "History"), L("Aktualizace", "Updates")],
                                      trackingMode: .selectOne, target: nil, action: nil)
     let pages = NSStackView()
     let fontLabel = NSTextField(labelWithString: "")
@@ -49,6 +49,7 @@ final class PreferencesWindow: NSWindowController {
         buildAppearancePage()
         buildRecoveryPage()
         buildHistoryPage()
+        buildUpdatesPage()
         changeSection(sections)
     }
 
@@ -175,6 +176,20 @@ final class PreferencesWindow: NSWindowController {
         page.addArrangedSubview(clear)
     }
 
+    private func buildUpdatesPage() {
+        let page = page()
+        let automatic = NSButton(checkboxWithTitle: L("Automaticky vyhledávat aktualizace", "Check for updates automatically"),
+                                 target: self, action: #selector(changeAutoUpdate(_:)))
+        automatic.state = Preferences.autoUpdate ? .on : .off
+        page.addArrangedSubview(automatic)
+        let detail = NSTextField(wrappingLabelWithString: L("Jednou denně se MacPad zeptá GitHubu, jestli vyšla nová verze. Požadavek neobsahuje nic z vašich poznámek. Aktualizace se nainstaluje až po potvrzení a jen tehdy, když ji podepsal stejný vývojář jako nainstalovaný MacPad.", "Once a day MacPad asks GitHub whether a new version is out. The request contains nothing from your notes. An update installs only after you confirm it, and only when it is signed by the same developer as the installed MacPad."))
+        detail.textColor = .labelColor
+        addRow(detail, to: page)
+        let check = NSButton(title: L("Vyhledat nyní", "Check Now"), target: app.updater, action: #selector(Updater.checkForUpdates(_:)))
+        check.bezelStyle = .rounded
+        addRow(row(L("Nainstalovaná verze ", "Installed version ") + app.updater.currentVersion, control: check), to: page)
+    }
+
     /// View menu commands change these too, so the page is refreshed whenever Settings is shown.
     func refreshEditorOptions() {
         wrap.state = Preferences.wrap ? .on : .off
@@ -183,6 +198,10 @@ final class PreferencesWindow: NSWindowController {
 
     @objc func changeHistory(_ sender: NSButton) { Preferences.history = sender.state == .on }
     @objc func changeShortcuts(_ sender: NSButton) { Preferences.windowsShortcuts = sender.state == .on }
+    @objc func changeAutoUpdate(_ sender: NSButton) {
+        Preferences.autoUpdate = sender.state == .on
+        app.updater.checkIfDue()
+    }
 
     @objc func changeSection(_ sender: NSSegmentedControl) {
         for (index, page) in pages.arrangedSubviews.enumerated() { page.isHidden = index != sender.selectedSegment }

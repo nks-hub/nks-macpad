@@ -21,6 +21,7 @@ extension AppDelegate: NSMenuItemValidation {
         }
         let appMenu = section("MacPad")
         add(appMenu, L("O aplikaci MacPad", "About MacPad"), #selector(NSApplication.orderFrontStandardAboutPanel(_:)), target: NSApp)
+        add(appMenu, L("Vyhledat aktualizace…", "Check for Updates…"), #selector(Updater.checkForUpdates(_:)), target: updater)
         add(appMenu, L("Nastavení…", "Settings…"), #selector(showPreferences(_:)), ",", target: self)
         appMenu.addItem(.separator())
         add(appMenu, L("Skrýt MacPad", "Hide MacPad"), #selector(NSApplication.hide(_:)), "h", target: NSApp)

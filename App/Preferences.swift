@@ -24,6 +24,14 @@ enum Preferences {
         get { UserDefaults.standard.object(forKey: "restore") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "restore") }
     }
+    static var autoUpdate: Bool {
+        get { UserDefaults.standard.object(forKey: "autoUpdate") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "autoUpdate") }
+    }
+    static var lastUpdateCheck: Date? {
+        get { UserDefaults.standard.object(forKey: "lastUpdateCheck") as? Date }
+        set { UserDefaults.standard.set(newValue, forKey: "lastUpdateCheck") }
+    }
     /// Ctrl+C, Ctrl+S and similar in the editor; off restores the macOS Ctrl text keys such as Ctrl+A.
     static var windowsShortcuts: Bool {
         get { UserDefaults.standard.object(forKey: "windowsShortcuts") as? Bool ?? true }

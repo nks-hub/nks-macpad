@@ -34,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var preferencesWindow: PreferencesWindow?
     var editingLocked = false
     var eventLock: Any?
+    lazy var updater = Updater(app: self)
 
     func lockEditing(_ locked: Bool) {
         editingLocked = locked
@@ -117,6 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.flushSession()
         }
         NSApp.activate(ignoringOtherApps: true)
+        updater.start()
     }
 
     var activeEditor: EditorWindowController? {
@@ -490,6 +492,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let reply = terminationReply()
+        if reply == .terminateCancel { updater.terminationCancelled() }
+        return reply
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        updater.installPrepared()
+    }
+
+    private func terminationReply() -> NSApplication.TerminateReply {
         guard !editingLocked else { return .terminateCancel }
         guard pendingOpenCount == 0 else {
             showError(L("Počkejte na otevření souborů, nebo použijte Soubor → Zrušit otevírání.", "Wait for files to open, or use File → Cancel opening."))
@@ -530,7 +542,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func finishQuit(_ shouldQuit: Bool) {
-        if !shouldQuit { lockEditing(false) }
+        if !shouldQuit { lockEditing(false); updater.terminationCancelled() }
         NSApp.reply(toApplicationShouldTerminate: shouldQuit)
     }
 
