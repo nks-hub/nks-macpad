@@ -22,13 +22,11 @@ final class LifecycleReviewTests: XCTestCase {
             editor.addNote(note, replacingEmpty: true)
             editor.textView?.setSelectedRange(NSRange(location: 1, length: 2))
             editor.closeNote(nil)
-            let closed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !editor.busyClosing }, object: nil)
-            await fulfillment(of: [closed], timeout: 3)
+            await waitUntil(timeout: 3) { !editor.busyClosing }
         }
         XCTAssertEqual(app.closedFiles.map(\.0), Array(files.suffix(20)))
         app.reopenClosed(nil)
-        let reopened = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in app.pendingOpenCount == 0 }, object: nil)
-        await fulfillment(of: [reopened], timeout: 3)
+        await waitUntil(timeout: 3) { app.pendingOpenCount == 0 }
         let note = try XCTUnwrap(editor.active)
         XCTAssertEqual(note.fileURL?.lastPathComponent, files.last?.lastPathComponent)
         XCTAssertEqual(editor.textView?.selectedRange(), NSRange(location: 1, length: 2))
@@ -36,8 +34,7 @@ final class LifecycleReviewTests: XCTestCase {
         let editedText = note.text
         app.closedFiles.append((try XCTUnwrap(files.last), NSRange(location: 0, length: 0)))
         app.reopenClosed(nil)
-        let selected = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in app.pendingOpenCount == 0 }, object: nil)
-        await fulfillment(of: [selected], timeout: 3)
+        await waitUntil(timeout: 3) { app.pendingOpenCount == 0 }
         XCTAssertTrue(editor.active === note)
         XCTAssertEqual(editor.notes.count, 1)
         XCTAssertEqual(note.text, editedText)
@@ -70,8 +67,7 @@ final class LifecycleReviewTests: XCTestCase {
         editor.closeNote(sender)
         XCTAssertTrue(editor.busyClosing)
         gate.signal()
-        let finished = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !editor.busyClosing }, object: nil)
-        await fulfillment(of: [finished], timeout: 5)
+        await waitUntil(timeout: 5) { !editor.busyClosing }
         let recovered = try app.sessionStore.load()
         XCTAssertFalse(recovered?.windows.flatMap(\.notes).contains { $0.id == closed.id } ?? true)
         XCTAssertEqual(editor.activeID, active.id)
@@ -148,8 +144,7 @@ final class LifecycleReviewTests: XCTestCase {
         editor.closeNote(nil)
         XCTAssertTrue(editor.notes.contains { $0 === second })
         gate.signal()
-        let unlocked = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !app.editingLocked }, object: nil)
-        await fulfillment(of: [unlocked], timeout: 5)
+        await waitUntil(timeout: 5) { !app.editingLocked }
         XCTAssertEqual(try String(contentsOf: directory.appendingPathComponent("file-1.txt")), "new 1")
         XCTAssertFalse(second.isDocumentEdited)
     }
@@ -197,8 +192,7 @@ final class LifecycleReviewTests: XCTestCase {
         // These UTF-8 bytes also decode as Windows-1250 ("PĹ™Ă­liĹˇ").
         try Data("Příliš".utf8).write(to: file)
         editor.checkExternalChanges()
-        let flagged = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in note.externalChange }, object: nil)
-        await fulfillment(of: [flagged], timeout: 5)
+        await waitUntil(timeout: 5) { note.externalChange }
         XCTAssertEqual(note.text, "Příliš")
         XCTAssertEqual(note.format.encoding, .windows1250)
     }
@@ -228,6 +222,79 @@ final class LifecycleReviewTests: XCTestCase {
         try FileManager.default.removeItem(at: file)
         let missing = TextDocument(snapshot: snapshot)
         XCTAssertTrue(missing.externalChange)
+    }
+
+    @MainActor
+    func testFileUnreadableAtRestoreLoadsWhenBackAndNeverOverwritesIt() async throws {
+        _ = NSApplication.shared
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("away.txt")
+        let parked = directory.appendingPathComponent("parked.txt")
+        try Data("original text".utf8).write(to: file)
+        let note = TextDocument()
+        try note.load(file)
+        let snapshot = note.snapshot()
+        try FileManager.default.moveItem(at: file, to: parked)
+
+        let restored = TextDocument(snapshot: snapshot)
+        let typed = TextDocument(snapshot: snapshot)
+        XCTAssertTrue(restored.externalChange)
+        XCTAssertNil(restored.stamp)
+        XCTAssertTrue(restored.snapshot().textOnDisk)
+        try FileManager.default.moveItem(at: parked, to: file)
+
+        let app = AppDelegate(sessionDirectory: directory.appendingPathComponent("session"))
+        let editor = app.makeWindow()
+        editor.addNote(restored)
+        // A second app keeps the typed tab out of the "open in another tab" check, so Save reaches the file.
+        let other = AppDelegate(sessionDirectory: directory.appendingPathComponent("other"))
+        let otherEditor = other.makeWindow()
+        otherEditor.addNote(typed)
+        typed.changed(to: "x")
+        editor.checkExternalChanges()
+        otherEditor.checkExternalChanges()
+        await waitUntil(timeout: 5) { restored.text == "original text" && typed.externalChange }
+        XCTAssertFalse(restored.externalChange)
+        XCTAssertFalse(restored.isDocumentEdited)
+
+        var alerts = 0
+        let timer = Timer(timeInterval: 0.01, repeats: true) { _ in
+            if let modal = NSApp.modalWindow {
+                alerts += 1
+                NSApp.stopModal(withCode: .alertFirstButtonReturn)
+                modal.orderOut(nil)
+            }
+        }
+        RunLoop.main.add(timer, forMode: .modalPanel)
+        defer { timer.invalidate() }
+        let saved = expectation(description: "Save refused")
+        other.save(typed) { ok in XCTAssertFalse(ok); saved.fulfill() }
+        await fulfillment(of: [saved], timeout: 5)
+        XCTAssertEqual(alerts, 1)
+        XCTAssertEqual(try String(contentsOf: file), "original text")
+        XCTAssertTrue(typed.isDocumentEdited)
+        app.editors.forEach { $0.window?.orderOut(nil) }
+        other.editors.forEach { $0.window?.orderOut(nil) }
+    }
+
+    @MainActor
+    func testAmbiguousEncodingIsDetectedAgainWhenFileChangedWhileClosed() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("legacy.txt")
+        try TextFileCodec.encode("Příliš", format: TextFormat(encoding: .windows1250, lineEnding: .lf)).write(to: file)
+        let note = TextDocument()
+        try note.load(file, encoding: .windows1250)
+        let snapshot = note.snapshot()
+        XCTAssertEqual(TextDocument(snapshot: snapshot).text, "Příliš")
+        try Data("Příliš".utf8).write(to: file)
+        let restored = TextDocument(snapshot: snapshot)
+        XCTAssertEqual(restored.text, "Příliš")
+        XCTAssertEqual(restored.format.encoding, .utf8)
+        XCTAssertFalse(restored.isDocumentEdited)
     }
 
     @MainActor

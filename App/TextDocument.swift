@@ -1,6 +1,11 @@
 import AppKit
 import MacPadCore
 
+extension TextFormat {
+    /// Windows-1250 and BOMless UTF-16 decode almost any bytes, so a rewritten file could load as garbage.
+    var isAmbiguous: Bool { encoding == .windows1250 || (!hasBOM && (encoding == .utf16LE || encoding == .utf16BE)) }
+}
+
 final class TextDocument: NSDocument {
     let id: UUID
     var text = "" {
@@ -90,7 +95,8 @@ final class TextDocument: NSDocument {
 
     func snapshot() -> NoteSnapshot {
         // Storing unmodified files made each session write grow with every open file (1.5 GB for 7 x 106 MB).
-        let onDisk = fileURL != nil && savedText != nil && !isDocumentEdited
+        // A file that could not be read at restore has no baseline yet and is read again at the next launch.
+        let onDisk = fileURL != nil && (savedText != nil ? !isDocumentEdited : text.isEmpty)
         return NoteSnapshot(id: id, text: onDisk ? "" : text, savedText: onDisk ? nil : savedText,
                             path: fileURL?.path, format: format, savedFormat: savedFormat,
                             stamp: stamp, title: customTitle, pinned: pinned,
@@ -108,7 +114,14 @@ final class TextDocument: NSDocument {
         stamp = snapshot.stamp
         if snapshot.textOnDisk, let fileURL {
             // Nothing unsaved was stored, so a file that is gone or unreadable only gets flagged.
-            do { try load(fileURL, encoding: snapshot.format.encoding) } catch { externalChange = true }
+            do {
+                try load(fileURL, encoding: snapshot.format.encoding)
+                if snapshot.format.isAmbiguous && stamp != snapshot.stamp { try? load(fileURL) }
+            } catch {
+                externalChange = true
+                // With no baseline, an unchanged stamp would let Save replace the file with this empty tab.
+                stamp = nil
+            }
         }
         customTitle = snapshot.title
         pinned = snapshot.pinned
