@@ -8,6 +8,8 @@ final class PreferencesWindow: NSWindowController {
                                      trackingMode: .selectOne, target: nil, action: nil)
     let pages = NSStackView()
     let fontLabel = NSTextField(labelWithString: "")
+    let wrap = NSButton(checkboxWithTitle: L("Zalamovat dlouhé řádky", "Wrap long lines"), target: nil, action: nil)
+    let lines = NSButton(checkboxWithTitle: L("Zobrazovat čísla řádků", "Show line numbers"), target: nil, action: nil)
     let languageHint = NSTextField(wrappingLabelWithString: "")
     var recorder: ShortcutRecorder?
 
@@ -84,14 +86,21 @@ final class PreferencesWindow: NSWindowController {
         let font = NSButton(title: L("Změnit…", "Change…"), target: self, action: #selector(chooseFont(_:)))
         font.bezelStyle = .rounded
         addRow(row(L("Písmo", "Font"), control: NSStackView(views: [fontLabel, font])), to: page)
-        let wrap = NSButton(checkboxWithTitle: L("Zalamovat dlouhé řádky", "Wrap long lines"), target: self, action: #selector(changeWrap(_:)))
-        wrap.state = Preferences.wrap ? .on : .off
+        wrap.target = self
+        wrap.action = #selector(changeWrap(_:))
         page.addArrangedSubview(wrap)
-        let lines = NSButton(checkboxWithTitle: L("Zobrazovat čísla řádků", "Show line numbers"), target: self, action: #selector(changeLines(_:)))
-        lines.state = UserDefaults.standard.bool(forKey: "lineNumbers") ? .on : .off
+        lines.target = self
+        lines.action = #selector(changeLines(_:))
         page.addArrangedSubview(lines)
+        let shortcuts = NSButton(checkboxWithTitle: L("Zkratky Ctrl jako ve Windows (Ctrl+C, Ctrl+V, Ctrl+S…)", "Windows Ctrl shortcuts (Ctrl+C, Ctrl+V, Ctrl+S…)"),
+                                 target: self, action: #selector(changeShortcuts(_:)))
+        shortcuts.state = Preferences.windowsShortcuts ? .on : .off
+        page.addArrangedSubview(shortcuts)
+        refreshEditorOptions()
         let detail = NSTextField(wrappingLabelWithString: L("Vkládání zachová čistý text. Velikost písma můžete měnit také příkazy Přiblížit a Oddálit.",
                                                           "Pasting keeps plain text. You can also resize the font using Zoom in and Zoom out."))
+        detail.stringValue += L(" Vypnuté zkratky Ctrl vrátí klávesy macOS, například Ctrl+A na začátek řádku.",
+                                " With Ctrl shortcuts off, Ctrl keys work as elsewhere in macOS, for example Ctrl+A moves to the line start.")
         detail.textColor = .labelColor
         addRow(detail, to: page)
     }
@@ -148,7 +157,7 @@ final class PreferencesWindow: NSWindowController {
             }
             recorder?.title = recorder?.displayTitle ?? ""
         }
-        let clear = NSButton(title: L("Zrušit", "Clear"), target: self, action: #selector(clearShortcut(_:)))
+        let clear = NSButton(title: L("Odebrat", "Remove"), target: self, action: #selector(clearShortcut(_:)))
         clear.bezelStyle = .rounded
         addRow(row(L("Globální zkratka", "Global shortcut"), control: NSStackView(views: [recorder, clear])), to: page)
     }
@@ -166,7 +175,14 @@ final class PreferencesWindow: NSWindowController {
         page.addArrangedSubview(clear)
     }
 
+    /// View menu commands change these too, so the page is refreshed whenever Settings is shown.
+    func refreshEditorOptions() {
+        wrap.state = Preferences.wrap ? .on : .off
+        lines.state = UserDefaults.standard.bool(forKey: "lineNumbers") ? .on : .off
+    }
+
     @objc func changeHistory(_ sender: NSButton) { Preferences.history = sender.state == .on }
+    @objc func changeShortcuts(_ sender: NSButton) { Preferences.windowsShortcuts = sender.state == .on }
 
     @objc func changeSection(_ sender: NSSegmentedControl) {
         for (index, page) in pages.arrangedSubviews.enumerated() { page.isHidden = index != sender.selectedSegment }

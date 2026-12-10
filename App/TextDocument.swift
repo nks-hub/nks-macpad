@@ -1,6 +1,18 @@
 import AppKit
 import MacPadCore
 
+extension TextEncoding {
+    var displayName: String {
+        switch self {
+        case .utf8: return "UTF-8"
+        case .utf8BOM: return "UTF-8 BOM"
+        case .utf16LE: return "UTF-16 LE"
+        case .utf16BE: return "UTF-16 BE"
+        case .windows1250: return "Windows-1250"
+        }
+    }
+}
+
 extension TextFormat {
     /// Windows-1250 and BOMless UTF-16 decode almost any bytes, so a rewritten file could load as garbage.
     var isAmbiguous: Bool { encoding == .windows1250 || (!hasBOM && (encoding == .utf16LE || encoding == .utf16BE)) }

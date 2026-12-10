@@ -205,7 +205,7 @@ final class EditorTextView: NSTextView, NSTextStorageDelegate {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.control, .shift, .option, .command])
         // The window offers key equivalents to every view, including editors behind a focused search field.
-        if window?.firstResponder === self, modifiers == .control || modifiers == [.control, .shift] {
+        if Preferences.windowsShortcuts, window?.firstResponder === self, modifiers == .control || modifiers == [.control, .shift] {
             if hasMarkedText() { return super.performKeyEquivalent(with: event) }
             let shifted = modifiers.contains(.shift)
             switch event.charactersIgnoringModifiers?.lowercased() {

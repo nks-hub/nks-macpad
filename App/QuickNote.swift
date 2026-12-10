@@ -47,11 +47,27 @@ final class ShortcutRecorder: NSButton {
         window?.makeFirstResponder(self)
     }
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 53 { title = displayTitle; window?.makeFirstResponder(nil); return }
+        if event.keyCode == 53 { window?.makeFirstResponder(nil); return }
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
-        guard !flags.intersection([.command, .control, .option]).isEmpty else { NSSound.beep(); return }
+        // Option or Option+Shift alone types characters (Option+2 is "@" on the Czech layout); a global hot key would swallow them everywhere.
+        guard !flags.intersection([.command, .control]).isEmpty, !Self.usedByMenu(event, flags: flags) else { NSSound.beep(); return }
         recorded?(event)
         window?.makeFirstResponder(nil)
+    }
+    override func resignFirstResponder() -> Bool {
+        title = displayTitle
+        return super.resignFirstResponder()
+    }
+    /// A global hot key would take MacPad's own menu shortcut, such as Cmd+S, away from every app.
+    static func usedByMenu(_ event: NSEvent, flags: NSEvent.ModifierFlags) -> Bool {
+        func search(_ menu: NSMenu) -> Bool {
+            menu.items.contains { item in
+                (item.keyEquivalent.lowercased() == event.charactersIgnoringModifiers?.lowercased()
+                    && item.keyEquivalentModifierMask.intersection([.command, .option, .control, .shift]) == flags)
+                    || item.submenu.map(search) == true
+            }
+        }
+        return NSApp.mainMenu.map(search) ?? false
     }
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if window?.firstResponder === self { keyDown(with: event); return true }

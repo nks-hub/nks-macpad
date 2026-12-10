@@ -4,6 +4,12 @@ func L(_ cs: String, _ en: String) -> String {
     Preferences.interfaceLanguage == "cs" ? cs : en
 }
 
+/// Czech has three count forms: 1 znak, 2-4 znaky, 5+ znaků.
+func plural(_ count: Int, cs: (String, String, String), en: (String, String)) -> String {
+    if Preferences.interfaceLanguage == "cs" { return "\(count) " + (count == 1 ? cs.0 : (2...4).contains(count) ? cs.1 : cs.2) }
+    return "\(count) " + (count == 1 ? en.0 : en.1)
+}
+
 enum Preferences {
     static var history: Bool {
         get { UserDefaults.standard.bool(forKey: "versionHistory") }
@@ -17,6 +23,11 @@ enum Preferences {
     static var restore: Bool {
         get { UserDefaults.standard.object(forKey: "restore") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "restore") }
+    }
+    /// Ctrl+C, Ctrl+S and similar in the editor; off restores the macOS Ctrl text keys such as Ctrl+A.
+    static var windowsShortcuts: Bool {
+        get { UserDefaults.standard.object(forKey: "windowsShortcuts") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "windowsShortcuts") }
     }
     static var wrap: Bool {
         get { UserDefaults.standard.object(forKey: "wrap") as? Bool ?? true }

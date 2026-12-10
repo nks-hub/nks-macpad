@@ -190,7 +190,7 @@ final class IncrementalEditingTests: XCTestCase {
         XCTAssertEqual(note.isDocumentEdited, dirty, file: file, line: sourceLine)
         view.setSelectedRange(NSRange(location: (view.string as NSString).length, length: 0))
         editor.updateStatus()
-        XCTAssertEqual(editor.statusBar.count.stringValue, "\(characters)" + L(" znaků", " characters"), file: file, line: sourceLine)
+        XCTAssertEqual(editor.statusBar.count.stringValue, plural(characters, cs: ("znak", "znaky", "znaků"), en: ("character", "characters")), file: file, line: sourceLine)
         XCTAssertEqual(editor.status.stringValue, "\(L("Ř.", "Ln")) \(line), \(L("sl.", "Col")) \(column)", file: file, line: sourceLine)
     }
 }

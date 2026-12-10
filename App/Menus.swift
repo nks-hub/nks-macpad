@@ -28,7 +28,9 @@ extension AppDelegate: NSMenuItemValidation {
 
         let file = section(L("Soubor", "File"))
         add(file, L("Nová karta", "New tab"), #selector(newNote(_:)), "n", target: self)
-        add(file, L("Další karta", "Another tab"), #selector(newNote(_:)), "t", target: self)
+        add(file, L("Nová karta (⌘T)", "New tab (⌘T)"), #selector(newNote(_:)), "t", target: self)
+        file.items.last?.isHidden = true
+        file.items.last?.allowsKeyEquivalentWhenHidden = true
         add(file, L("Nové okno", "New window"), #selector(newWindow(_:)), "n", [.command, .shift], target: self)
         add(file, L("Rychlá poznámka", "Quick note"), #selector(quickNote(_:)), target: self)
         add(file, L("Otevřít…", "Open…"), #selector(openPanel(_:)), "o", target: self)
@@ -74,7 +76,7 @@ extension AppDelegate: NSMenuItemValidation {
         let encoding = NSMenuItem(title: L("Kódování při uložení", "Save encoding"), action: nil, keyEquivalent: "")
         encoding.submenu = NSMenu()
         for value in TextEncoding.allCases {
-            let item = NSMenuItem(title: value.rawValue, action: #selector(EditorWindowController.setEncoding(_:)), keyEquivalent: "")
+            let item = NSMenuItem(title: value.displayName, action: #selector(EditorWindowController.setEncoding(_:)), keyEquivalent: "")
             item.representedObject = value.rawValue
             encoding.submenu?.addItem(item)
         }
@@ -90,6 +92,8 @@ extension AppDelegate: NSMenuItemValidation {
 
         let view = section(L("Zobrazení", "View"))
         add(view, L("Přepnout kartu…", "Switch tab…"), #selector(EditorWindowController.switchNote(_:)), "k")
+        add(view, L("Následující karta", "Show next tab"), #selector(EditorWindowController.nextTab(_:)), "]", [.command, .shift])
+        add(view, L("Předchozí karta", "Show previous tab"), #selector(EditorWindowController.previousTab(_:)), "[", [.command, .shift])
         add(view, L("Příkazy…", "Commands…"), #selector(EditorWindowController.showCommands(_:)), "p", [.command, .shift])
         add(view, L("Připnout / odepnout kartu", "Pin / unpin tab"), #selector(EditorWindowController.togglePin(_:)))
         add(view, L("Pojmenovat koncept…", "Name draft…"), #selector(EditorWindowController.renameNote(_:)))
@@ -110,6 +114,20 @@ extension AppDelegate: NSMenuItemValidation {
         NSApp.windowsMenu = windows
         add(windows, L("Minimalizovat", "Minimize"), #selector(NSWindow.performMiniaturize(_:)), "m")
         add(windows, L("Celá obrazovka", "Full screen"), #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])
+        add(windows, L("Znovu otevřít zavřené okno", "Reopen closed window"), #selector(reopenClosedWindow(_:)), target: self)
+    }
+
+    /// Windows closed with recovery on stay in the session, hidden; this brings back the most recently closed one.
+    var closedWindow: EditorWindowController? {
+        editors.filter { !$0.quick && $0.closedAt != nil && $0.window?.isVisible != true && $0.window?.isMiniaturized != true }
+            .max { ($0.closedAt ?? .distantPast) < ($1.closedAt ?? .distantPast) }
+    }
+
+    @objc func reopenClosedWindow(_ sender: Any?) {
+        guard let editor = closedWindow else { return }
+        editor.closedAt = nil
+        editor.showWindow(nil)
+        changed()
     }
 
     @objc func reopenClosed(_ sender: Any?) {
@@ -136,7 +154,14 @@ extension AppDelegate: NSMenuItemValidation {
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        guard menuItem.action == #selector(closeCurrent(_:)) else { return true }
+        switch menuItem.action {
+        case #selector(cancelOpening(_:)): return pendingOpenCount > 0
+        case #selector(reopenClosed(_:)): return !closedFiles.isEmpty && !editingLocked
+        case #selector(reopenClosedWindow(_:)): return closedWindow != nil && !editingLocked
+        case #selector(saveAll(_:)): return !editingLocked && editors.contains { $0.notes.contains(where: \.isDocumentEdited) }
+        case #selector(closeCurrent(_:)): break
+        default: return true
+        }
         guard let window = windowForCloseCommand else { return false }
         if let editor = editors.first(where: { $0.window === window }) {
             menuItem.title = L("Zavřít kartu", "Close tab")
@@ -154,8 +179,10 @@ extension AppDelegate: NSMenuItemValidation {
         })
     }
     @objc func showPreferences(_ sender: Any?) {
-        preferencesWindow = PreferencesWindow(app: self)
-        preferencesWindow?.showWindow(nil)
+        let preferences = preferencesWindow ?? PreferencesWindow(app: self)
+        preferencesWindow = preferences
+        preferences.refreshEditorOptions()
+        preferences.showWindow(nil)
     }
 }
 

@@ -71,11 +71,16 @@ Bundle identifiers: `com.nkshub.macpad` (app) and `com.nkshub.macpad.core` (shar
 | Find / Replace | ⌘F / ⌥⌘F |
 | Find in all tabs | ⇧⌘F |
 | Tab switcher / command palette | ⌘K / ⇧⌘P |
+| Next / previous tab | ⇧⌘] / ⇧⌘[ |
 | Reopen closed file | ⇧⌘T |
 | Undo / Redo | ⌘Z / ⇧⌘Z |
 | Print | ⌘P |
 
-Ctrl aliases work inside the editor and do not override the system keyboard. The quick note global shortcut is off until you set it.
+Ctrl aliases (Ctrl+C, Ctrl+V, Ctrl+S, Ctrl+F, Ctrl+Tab and others) work only while the editor has focus. They replace the macOS Ctrl text keys there, so Ctrl+A selects all instead of moving to the line start; turn them off in **Settings → Editor** to get the macOS behaviour back. The quick note global shortcut is off until you set it and must include ⌘ or ⌃; combinations that MacPad's menus already use are refused.
+
+In the search-all field, ↓ and ↑ move through the results and Return opens the highlighted one.
+
+Closing a window with recovery on keeps its tabs in the session without asking. **Window → Reopen closed window** brings back the most recently closed one, also after a relaunch.
 
 Enable the menu bar icon in **Settings → Recovery and shortcuts**. Clicking it opens the same quick note each time; Escape saves its recovery snapshot, hides the window and returns focus to the previous app. macOS may hide the icon when the menu bar is full; the global shortcut and command palette remain available.
 

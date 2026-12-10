@@ -94,6 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     if let frame = snapshot.frame { editor.window?.setFrame(NSRectFromString(frame), display: false) }
                     editor.refresh()
                     if snapshot.visible && !snapshot.quickNote { editor.showWindow(nil) }
+                    else if !snapshot.quickNote { editor.closedAt = .distantPast }
                 }
                 if sessionStore.lastLoadWarning != nil {
                     showError(sessionStore.lastLoadRecoveredFromBackup
@@ -441,8 +442,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.messageText = L("Uložit změny v ", "Save changes in ") + note.title + "?"
         alert.addButton(withTitle: L("Uložit", "Save"))
         alert.addButton(withTitle: L("Zrušit", "Cancel"))
-        if allowDiscard { alert.addButton(withTitle: L("Zahodit změny", "Discard changes")) }
-        else { alert.informativeText = L("Obnovovací kopie nelze odstranit. Poznámku lze uložit do souboru nebo ukončení zrušit.", "Recovery copies cannot be removed. Save this note to a file or cancel quitting.") }
+        alert.buttons[1].keyEquivalent = "\u{1b}"
+        if allowDiscard {
+            alert.addButton(withTitle: L("Zahodit změny", "Discard changes"))
+            alert.buttons[2].keyEquivalent = "d"
+            alert.buttons[2].keyEquivalentModifierMask = .command
+        } else { alert.informativeText = L("Obnovovací kopie nelze odstranit. Poznámku lze uložit do souboru nebo ukončení zrušit.", "Recovery copies cannot be removed. Save this note to a file or cancel quitting.") }
         switch alert.runModal() {
         case .alertFirstButtonReturn:
             save(note) { ok in
@@ -468,6 +473,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             lockEditing(false)
             showError(L("Ukládání zastaveno: dokument už není otevřený.", "Saving stopped: the document is no longer open."))
             return
+        }
+        // A Save panel for an untitled note must show which note it is for, even in a closed window.
+        if notes[index].fileURL == nil, let owner = editors.first(where: { $0.notes.contains { $0 === notes[index] } }) {
+            owner.select(notes[index].id)
+            owner.showWindow(nil)
         }
         save(notes[index]) { ok in
             if ok { self.saveSequence(notes, index: index + 1) }
@@ -534,8 +544,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func showError(_ message: String) {
         let alert = NSAlert()
-        alert.messageText = "MacPad"
-        alert.informativeText = message
+        alert.messageText = message
         alert.addButton(withTitle: "OK")
         alert.runModal()
     }

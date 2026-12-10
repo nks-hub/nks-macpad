@@ -20,8 +20,12 @@ extension EditorWindowController {
             let oldActive = self.activeID
             let oldPanes = (self.primaryID, self.secondaryID, self.focusedPane)
             self.captureSelection()
+            // The neighbour in tab order, not the first stored note, takes over like in other tabbed editors.
+            let ordered = self.notes.filter(\.pinned) + self.notes.filter { !$0.pinned }
+            let position = ordered.firstIndex { $0 === note } ?? 0
+            let remaining = ordered.filter { $0 !== note }
             self.notes.removeAll { $0 === note }
-            if self.activeID == note.id { self.activeID = self.notes.first?.id }
+            if self.activeID == note.id { self.activeID = remaining.isEmpty ? nil : remaining[min(position, remaining.count - 1)].id }
             if self.notes.isEmpty { self.notes.append(TextDocument()); self.activeID = self.notes[0].id }
             self.refresh()
             self.app.changed()
@@ -111,6 +115,9 @@ extension EditorWindowController {
         app.refreshSearchResults()
     }
 
+    @objc func nextTab(_ sender: Any?) { cycleTab(backward: false) }
+    @objc func previousTab(_ sender: Any?) { cycleTab(backward: true) }
+
     func cycleTab(backward: Bool) {
         guard !notes.isEmpty else { return }
         let ordered = notes.filter(\.pinned) + notes.filter { !$0.pinned }
@@ -127,6 +134,22 @@ extension EditorWindowController {
         let item = NSMenuItem()
         item.tag = action.rawValue
         textView?.performFindPanelAction(item)
+    }
+
+    private var resultButtons: [ResultButton] { results.arrangedSubviews.compactMap { $0 as? ResultButton } }
+
+    func moveResultHighlight(_ step: Int) {
+        let buttons = resultButtons
+        guard !buttons.isEmpty else { return }
+        let next = buttons.firstIndex(where: \.isHighlighted).map { min(max(0, $0 + step), buttons.count - 1) } ?? 0
+        buttons.forEach { $0.highlight(false) }
+        buttons[next].highlight(true)
+        buttons[next].scrollToVisible(buttons[next].bounds)
+        NSAccessibility.post(element: buttons[next], notification: .focusedUIElementChanged)
+    }
+
+    func openHighlightedResult() {
+        (resultButtons.first(where: \.isHighlighted) ?? resultButtons.first)?.invoke(nil)
     }
 
     @objc func showSearchAll(_ sender: Any?) {
@@ -187,7 +210,7 @@ extension EditorWindowController {
                 }
                 let label = NSTextField(labelWithString: matches.count == 200
                     ? L("Prvních 200 výsledků. Upřesněte hledání.", "First 200 results. Refine your search.")
-                    : "\(matches.count) " + L("výsledků", "results"))
+                    : plural(matches.count, cs: ("výsledek", "výsledky", "výsledků"), en: ("result", "results")))
                 self.results.addArrangedSubview(label)
                 self.window?.contentView?.layoutSubtreeIfNeeded()
                 self.window?.recalculateKeyViewLoop()

@@ -38,6 +38,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSText
     var searchWork: BlockOperation?
     var searchGeneration = 0
     var busyClosing = false
+    /// Set when the window is hidden by closing it with recovery on (or restored hidden); Reopen Closed Window picks the latest.
+    var closedAt: Date?
     private var tabsWidth: NSLayoutConstraint?
     var restoringViewState = false
     private var displayedTabs: [TabPresentation] = []
@@ -264,11 +266,15 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSText
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
-        if control === findAll, commandSelector == #selector(NSResponder.cancelOperation(_:)) {
-            escape()
-            return true
+        guard control === findAll else { return false }
+        switch commandSelector {
+        case #selector(NSResponder.cancelOperation(_:)): escape()
+        case #selector(NSResponder.insertNewline(_:)): openHighlightedResult()
+        case #selector(NSResponder.moveDown(_:)): moveResultHighlight(1)
+        case #selector(NSResponder.moveUp(_:)): moveResultHighlight(-1)
+        default: return false
         }
-        return false
+        return true
     }
 
     func addNote(_ note: TextDocument, replacingEmpty: Bool = false) {
@@ -456,19 +462,13 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSText
         let count = selection.length > 0
             ? value.substring(with: NSRange(location: min(selection.location, value.length), length: min(selection.length, max(0, value.length - selection.location)))).count
             : characterCount
-        let selected = selection.length > 0 ? L(" vybráno", " selected") : L(" znaků", " characters")
         status.stringValue = (window?.level == .floating ? L("Okno navrchu · ", "Always on top · ") : "")
             + (note.externalChange ? L("Soubor změněn nebo nedostupný. ", "File changed or unavailable. ") : "")
             + "\(L("Ř.", "Ln")) \(line), \(L("sl.", "Col")) \(column)"
-        statusBar.count.stringValue = "\(count)\(selected)"
+        statusBar.count.stringValue = selection.length > 0 ? "\(count)" + L(" vybráno", " selected")
+            : plural(count, cs: ("znak", "znaky", "znaků"), en: ("character", "characters"))
         statusBar.zoom.stringValue = "\(Int(Preferences.fontSize / 14 * 100)) %"
-        switch note.format.encoding {
-        case .utf8: statusBar.encoding.stringValue = "UTF-8"
-        case .utf8BOM: statusBar.encoding.stringValue = "UTF-8 BOM"
-        case .utf16LE: statusBar.encoding.stringValue = "UTF-16 LE"
-        case .utf16BE: statusBar.encoding.stringValue = "UTF-16 BE"
-        case .windows1250: statusBar.encoding.stringValue = "Windows-1250"
-        }
+        statusBar.encoding.stringValue = note.format.encoding.displayName
         statusBar.lineEnding.stringValue = note.format.lineEnding.rawValue.uppercased()
         status.toolTip = status.stringValue + " · " + statusBar.count.stringValue
         statusBar.encoding.toolTip = L("Kódování souboru", "File encoding")
@@ -624,6 +624,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSText
                 self.app.lockEditing(false)
                 if ok {
                     sender.orderOut(nil)
+                    self.closedAt = Date()
                     self.app.changed()
                     if self.quick { self.app.restoreQuickNoteFocus() }
                 } else { self.app.showError(self.app.sessionFailure ?? L("Relaci se nepodařilo uložit.", "The session could not be saved.")) }

@@ -131,7 +131,7 @@ extension EditorWindowController {
         func visit(_ menu: NSMenu, prefix: String) {
             for item in menu.items {
                 if let submenu = item.submenu { visit(submenu, prefix: item.title); continue }
-                guard !item.isSeparatorItem, let action = item.action,
+                guard !item.isSeparatorItem, !item.isHidden, let action = item.action,
                       action != #selector(showCommands(_:)),
                       let target = NSApp.target(forAction: action, to: item.target, from: item) else { continue }
                 if let validator = target as? NSMenuItemValidation, !validator.validateMenuItem(item) { continue }
