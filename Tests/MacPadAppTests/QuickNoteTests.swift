@@ -37,8 +37,7 @@ final class QuickNoteTests: XCTestCase {
         XCTAssertTrue(quick.busyClosing)
         XCTAssertTrue(quick.window?.isVisible == true)
         gate.signal()
-        let hidden = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !quick.busyClosing }, object: nil)
-        await fulfillment(of: [hidden], timeout: 3)
+        await waitUntil(timeout: 3) { !quick.busyClosing }
         XCTAssertFalse(quick.window?.isVisible == true)
         let snapshot = try XCTUnwrap(app.sessionStore.load())
         XCTAssertEqual(snapshot.windows.flatMap(\.notes).first(where: { $0.id == note.id })?.text, note.text)

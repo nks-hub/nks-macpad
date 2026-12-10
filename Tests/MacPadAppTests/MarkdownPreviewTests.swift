@@ -77,9 +77,8 @@ final class MarkdownPreviewTests: XCTestCase {
 
     @MainActor
     private func waitForPreview(_ preview: MarkdownPreview, note: TextDocument) async {
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        await waitUntil(timeout: 5) {
             preview.renderedNoteID == note.id && preview.renderedRevision == note.revision
-        }, object: nil)
-        await fulfillment(of: [ready], timeout: 5)
+        }
     }
 }

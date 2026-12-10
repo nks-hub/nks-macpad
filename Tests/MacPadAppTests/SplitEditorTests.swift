@@ -113,8 +113,7 @@ final class SplitEditorTests: XCTestCase {
         editor.select(second.id)
         editor.textView?.insertText(" B", replacementRange: NSRange(location: 6, length: 0))
         editor.saveNote(nil)
-        let saved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !second.saving }, object: nil)
-        await fulfillment(of: [saved], timeout: 3)
+        await waitUntil(timeout: 3) { !second.saving }
         XCTAssertEqual(try String(contentsOf: firstURL), "first")
         XCTAssertEqual(try String(contentsOf: secondURL), "second B")
         XCTAssertTrue(first.isDocumentEdited)
@@ -167,8 +166,7 @@ final class SplitEditorTests: XCTestCase {
         let preview = try XCTUnwrap(editor.markdownPreview)
         editor.focusPane(.secondary)
         editor.select(second.id)
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in preview.renderedNoteID == second.id }, object: nil)
-        await fulfillment(of: [ready], timeout: 3)
+        await waitUntil(timeout: 3) { preview.renderedNoteID == second.id }
         XCTAssertEqual(preview.textView.string, "Right")
         XCTAssertEqual(editor.textViews[first.id]?.string, "# Left")
         editor.escape()

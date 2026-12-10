@@ -16,8 +16,7 @@ final class FileEncodingPickerTests: XCTestCase {
         let picker = FileEncodingPicker(url: url)
         defer { picker.cancel() }
         picker.encoding = .utf16LE
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in picker.isValid }, object: nil)
-        await fulfillment(of: [ready], timeout: 3)
+        await waitUntil(timeout: 3) { picker.isValid }
         XCTAssertEqual(picker.preview.string, text)
         XCTAssertGreaterThan(picker.preview.visibleRect.width, 100)
         XCTAssertGreaterThan(picker.preview.visibleRect.height, 20)
@@ -35,14 +34,12 @@ final class FileEncodingPickerTests: XCTestCase {
         try Data([0x50, 0xF8, 0xED, 0x6C, 0x69, 0x9A]).write(to: url)
         let picker = FileEncodingPicker(url: url)
         defer { picker.cancel() }
-        let failed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        await waitUntil(timeout: 3) {
             picker.preview.string == errorMessage(TextFileCodecError.invalidData(.utf8))
-        }, object: nil)
-        await fulfillment(of: [failed], timeout: 3)
+        }
         XCTAssertFalse(picker.isValid)
         picker.encoding = .windows1250
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in picker.isValid }, object: nil)
-        await fulfillment(of: [ready], timeout: 3)
+        await waitUntil(timeout: 3) { picker.isValid }
         XCTAssertEqual(picker.preview.string, "Příliš")
     }
 
@@ -75,10 +72,9 @@ final class FileEncodingPickerTests: XCTestCase {
         RunLoop.main.add(timer, forMode: .modalPanel)
         defer { timer.invalidate() }
         app.open([url])
-        let opened = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        await waitUntil(timeout: 7) {
             app.editors.flatMap(\.notes).contains { $0.fileURL == url && $0.text == "Příliš" }
-        }, object: nil)
-        await fulfillment(of: [opened], timeout: 7)
+        }
         XCTAssertTrue(confirmed)
         XCTAssertEqual(app.editors.flatMap(\.notes).first(where: { $0.fileURL == url })?.format.encoding, .windows1250)
     }

@@ -25,8 +25,7 @@ final class FileComparisonTests: XCTestCase {
         try TextFileCodec.encode("externí\n", format: TextFormat(encoding: encoding, lineEnding: .lf)).write(to: url)
         editor.showComparison(note)
         let comparison = try XCTUnwrap(editor.comparisonWindow)
-        let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in comparison.comparison != nil }, object: nil)
-        await fulfillment(of: [loaded], timeout: 5)
+        await waitUntil(timeout: 5) { comparison.comparison != nil }
         XCTAssertFalse(comparison.stale)
         return comparison
     }
@@ -62,8 +61,7 @@ final class FileComparisonTests: XCTestCase {
             let window = try await makeComparison(encoding: encoding)
             window.note.format.encoding = encoding == .utf8 ? .windows1250 : .utf8
             window.refresh(nil)
-            let fresh = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !window.stale }, object: nil)
-            await fulfillment(of: [fresh], timeout: 3)
+            await waitUntil(timeout: 3) { !window.stale }
             XCTAssertEqual(window.comparison?.disk.text, "externí\n")
             XCTAssertEqual(window.comparison?.disk.format.encoding, encoding)
         }
@@ -92,8 +90,7 @@ final class FileComparisonTests: XCTestCase {
         XCTAssertTrue(window.stale)
         window.note.format.lineEnding = .crlf
         window.refresh(nil)
-        let fresh = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !window.stale }, object: nil)
-        await fulfillment(of: [fresh], timeout: 3)
+        await waitUntil(timeout: 3) { !window.stale }
         window.note.changed(to: "novější koncept")
         window.apply(overwriting: false) { ok in XCTAssertFalse(ok) }
         XCTAssertTrue(window.stale)
