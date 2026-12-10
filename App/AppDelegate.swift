@@ -292,6 +292,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 DispatchQueue.main.async {
                     self.sessionWriteInFlight = false
                     self.sessionFailure = errorMessage(error)
+                    // The 1 s timer retries; otherwise the latest drafts wait for the next edit.
+                    self.sessionPending = true
                     self.editors.forEach { $0.updateStatus() }
                     self.completeSessionWaiters(false)
                 }
@@ -422,7 +424,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             confirm.addButton(withTitle: L("Zrušit", "Cancel"))
             confirm.addButton(withTitle: L("Načíst", "Reload"))
             if confirm.runModal() == .alertSecondButtonReturn {
-                do { try note.load(url, encoding: note.format.encoding); editors.forEach { $0.reload(note) }; changed(); refreshSearchResults() }
+                do { try note.load(url, encoding: note.savedFormat?.encoding ?? note.format.encoding); editors.forEach { $0.reload(note) }; changed(); refreshSearchResults() }
                 catch { showError(errorMessage(error)) }
             }
             completion(false)
