@@ -127,6 +127,8 @@ When reporting a bug, include the macOS version, architecture, app revision and 
 - 🐛 **Bug reports:** [GitHub Issues](https://github.com/nks-hub/nks-macpad/issues)
 - ⭐ **Stars:** if you use MacPad, a star on GitHub helps other people find it.
 
+[![GitHub stars](https://img.shields.io/github/stars/nks-hub/nks-macpad?style=social)](https://github.com/nks-hub/nks-macpad/stargazers)
+
 ## License
 
 MIT License — see [LICENSE](LICENSE) for details.
