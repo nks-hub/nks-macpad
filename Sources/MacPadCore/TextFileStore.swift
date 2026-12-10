@@ -78,14 +78,15 @@ public enum TextFileStore {
                 _ = try manager.replaceItemAt(target, withItemAt: temporary, backupItemName: backupName,
                                               options: .withoutDeletingBackupItem)
                 // An uncoordinated writer can change the file after the last hash check.
-                guard try currentStamp(backup) == expected else {
+                guard (try? currentStamp(backup)) == expected else {
                     throw TextFileStoreError.conflictRecovered(backup, written: digest(data))
                 }
                 if preservePrevious != nil {
                     previous = Result { try Data(contentsOf: backup) }
                     if case .success(let old)? = previous, old == data { previous = nil }
                 }
-                try manager.removeItem(at: backup)
+                // The new text is already in place; a leftover backup must not turn the save into a failure.
+                try? manager.removeItem(at: backup)
             }
             return digest(data)
         }
@@ -103,7 +104,8 @@ public enum TextFileStore {
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         do {
             try handle.write(contentsOf: data)
-            try handle.synchronize()
+            // fsync leaves data in the drive cache on macOS; F_FULLFSYNC fails on some network volumes.
+            if fcntl(descriptor, F_FULLFSYNC) != 0 { try handle.synchronize() }
             try handle.close()
         } catch {
             try? handle.close()
