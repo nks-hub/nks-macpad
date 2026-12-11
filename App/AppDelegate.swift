@@ -29,6 +29,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     var sessionFailure: String?
     private(set) var sessionWriteInFlight = false
+    /// Set when the session could not be locked or read at launch; writing then would replace drafts we never loaded.
+    var sessionWritesBlocked = false
+    private var sessionRetryDelay: TimeInterval = 0.5
     private var sessionWaiters: [(Bool) -> Void] = []
     var timer: Timer?
     var preferencesWindow: PreferencesWindow?
@@ -75,6 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             exit(0)
         } catch {
             sessionFailure = errorMessage(error)
+            sessionWritesBlocked = true
         }
         installMenus()
         Preferences.applyAppearance()
@@ -105,6 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         } catch {
             sessionFailure = errorMessage(error)
+            sessionWritesBlocked = true
             showError(L("Obnova selhala. Původní data zůstávají zachována. Nové poznámky ukládejte do souborů.",
                         "Recovery failed. Original data has been preserved. Save new notes to files.") + "\n" + errorMessage(error))
         }
@@ -271,6 +276,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func flushSession(_ completion: ((Bool) -> Void)? = nil) {
         guard Preferences.restore else { sessionPending = false; completion?(true); return }
+        guard !sessionWritesBlocked else { sessionPending = false; completion?(false); return }
         if let completion { sessionWaiters.append(completion) }
         guard !sessionWriteInFlight else { return }
         writeLatestSession()
@@ -287,6 +293,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 DispatchQueue.main.async {
                     self.sessionWriteInFlight = false
                     self.sessionFailure = nil
+                    self.sessionRetryDelay = 0.5
                     self.editors.forEach { $0.updateStatus() }
                     if Preferences.restore && self.sessionRevision != revision { self.writeLatestSession() }
                     else { self.completeSessionWaiters(true) }
@@ -295,8 +302,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 DispatchQueue.main.async {
                     self.sessionWriteInFlight = false
                     self.sessionFailure = errorMessage(error)
-                    // The 1 s timer retries; otherwise the latest drafts wait for the next edit.
-                    self.sessionPending = true
+                    // Retry with backoff up to a minute; otherwise the latest drafts wait for the next edit.
+                    self.sessionRetryDelay = min(60, self.sessionRetryDelay * 2)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + self.sessionRetryDelay) { self.sessionPending = true }
                     self.editors.forEach { $0.updateStatus() }
                     self.completeSessionWaiters(false)
                 }
@@ -326,6 +334,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             catch { showError(errorMessage(error)); completion(false); return }
         }
         guard let url = target else { completion(false); return }
+        // A file tab whose contents were never read has no text of its own to write over the file.
+        if !saveAs, note.savedText == nil, note.text.isEmpty { save(note, as: true, completion: completion); return }
         if editors.flatMap(\.notes).contains(where: { other in
             guard other !== note, let otherURL = other.fileURL else { return false }
             if otherURL.standardizedFileURL == url { return true }
@@ -527,6 +537,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             resolveChanges(editors.flatMap(\.notes)) { ok in
                 guard ok else { self.finishQuit(false); return }
+                if self.sessionWritesBlocked { self.finishQuit(true); return }
                 self.diskQueue.async {
                     do {
                         try self.sessionStore.save(SessionSnapshot(windows: []))

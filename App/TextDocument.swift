@@ -55,6 +55,8 @@ final class TextDocument: NSDocument {
     override class var autosavesInPlace: Bool { false }
     override class var autosavesDrafts: Bool { false }
     override var isDocumentEdited: Bool {
+        // A file tab that never got its contents has nothing to save; saving it would only empty the file.
+        if fileURL != nil && savedText == nil && text.isEmpty { return false }
         if externalChange { return true }
         if let dirtyCache { return dirtyCache }
         let dirty = savedText.map { text.utf8.count != $0.utf8.count || !text.utf8.elementsEqual($0.utf8) || format != savedFormat } ?? !text.isEmpty
@@ -108,7 +110,9 @@ final class TextDocument: NSDocument {
     func snapshot() -> NoteSnapshot {
         // Storing unmodified files made each session write grow with every open file (1.5 GB for 7 x 106 MB).
         // A file that could not be read at restore has no baseline yet and is read again at the next launch.
-        let onDisk = fileURL != nil && (savedText != nil ? !isDocumentEdited : text.isEmpty)
+        // A file deleted since it was opened keeps its text in the session until the file is back.
+        let exists = fileURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+        let onDisk = exists && (savedText != nil ? !isDocumentEdited : text.isEmpty)
         return NoteSnapshot(id: id, text: onDisk ? "" : text, savedText: onDisk ? nil : savedText,
                             path: fileURL?.path, format: format, savedFormat: savedFormat,
                             stamp: stamp, title: customTitle, pinned: pinned,
@@ -128,7 +132,11 @@ final class TextDocument: NSDocument {
             // Nothing unsaved was stored, so a file that is gone or unreadable only gets flagged.
             do {
                 try load(fileURL, encoding: snapshot.format.encoding)
-                if snapshot.format.isAmbiguous && stamp != snapshot.stamp { try? load(fileURL) }
+                // UTF-8 detection only wins with real evidence: UTF-16 text also decodes as UTF-8 with NUL characters.
+                if snapshot.format.isAmbiguous, stamp != snapshot.stamp, let fresh = try? TextFileStore.read(fileURL),
+                   !fresh.text.contains("\0"), fresh.text.unicodeScalars.contains(where: { !$0.isASCII }) {
+                    try? load(fileURL)
+                }
             } catch {
                 externalChange = true
                 // With no baseline, an unchanged stamp would let Save replace the file with this empty tab.

@@ -248,8 +248,9 @@ final class PreferencesWindow: NSWindowController {
             app.showError(L("Před vypnutím obnovy uložte nebo zavřete změněné poznámky.", "Save or close edited notes before disabling recovery."))
             return
         }
-        sender.isEnabled = false
         Preferences.restore = false
+        if app.sessionWritesBlocked { return }
+        sender.isEnabled = false
         app.diskQueue.async {
             do {
                 try self.app.sessionStore.save(SessionSnapshot(windows: []))

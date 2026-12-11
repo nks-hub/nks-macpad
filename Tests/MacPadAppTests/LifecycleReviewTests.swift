@@ -242,7 +242,8 @@ final class LifecycleReviewTests: XCTestCase {
         let typed = TextDocument(snapshot: snapshot)
         XCTAssertTrue(restored.externalChange)
         XCTAssertNil(restored.stamp)
-        XCTAssertTrue(restored.snapshot().textOnDisk)
+        XCTAssertFalse(restored.isDocumentEdited, "An empty tab without its file has nothing to save")
+        XCTAssertFalse(restored.snapshot().textOnDisk)
         try FileManager.default.moveItem(at: parked, to: file)
 
         let app = AppDelegate(sessionDirectory: directory.appendingPathComponent("session"))
@@ -295,6 +296,64 @@ final class LifecycleReviewTests: XCTestCase {
         XCTAssertEqual(restored.text, "Příliš")
         XCTAssertEqual(restored.format.encoding, .utf8)
         XCTAssertFalse(restored.isDocumentEdited)
+    }
+
+    @MainActor
+    func testBOMlessUTF16ChangedWhileClosedIsNotReadAsUTF8WithNULs() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("utf16.txt")
+        let format = TextFormat(encoding: .utf16LE, lineEnding: .lf)
+        try TextFileCodec.encode("hello", format: format).write(to: file)
+        let note = TextDocument()
+        try note.load(file, encoding: .utf16LE)
+        let snapshot = note.snapshot()
+        try TextFileCodec.encode("hellx", format: format).write(to: file)
+        let restored = TextDocument(snapshot: snapshot)
+        XCTAssertEqual(restored.text, "hellx")
+        XCTAssertEqual(restored.format.encoding, .utf16LE)
+    }
+
+    @MainActor
+    func testDeletedFileKeepsItsTextInTheSession() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("gone.txt")
+        try Data("only copy".utf8).write(to: file)
+        let note = TextDocument()
+        try note.load(file)
+        XCTAssertTrue(note.snapshot().textOnDisk)
+        try FileManager.default.removeItem(at: file)
+        let snapshot = note.snapshot()
+        XCTAssertFalse(snapshot.textOnDisk)
+        XCTAssertEqual(snapshot.text, "only copy")
+        XCTAssertEqual(TextDocument(snapshot: snapshot).text, "only copy")
+    }
+
+    @MainActor
+    func testSessionIsNotWrittenAfterRecoveryFailedAtLaunch() async throws {
+        _ = NSApplication.shared
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let oldRestore = UserDefaults.standard.object(forKey: "restore")
+        Preferences.restore = true
+        defer { UserDefaults.standard.set(oldRestore, forKey: "restore") }
+        let app = AppDelegate(sessionDirectory: directory)
+        let editor = app.makeWindow()
+        let note = TextDocument()
+        note.text = "new draft"
+        editor.addNote(note)
+        app.sessionWritesBlocked = true
+        var result: Bool?
+        app.flushSession { result = $0 }
+        XCTAssertEqual(result, false)
+        XCTAssertNil(try app.sessionStore.load())
+        app.sessionWritesBlocked = false
+        app.flushSession { result = $0 }
+        await waitUntil { result == true }
+        XCTAssertEqual(try app.sessionStore.load()?.windows.first?.notes.first?.text, "new draft")
     }
 
     @MainActor

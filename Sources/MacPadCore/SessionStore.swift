@@ -290,7 +290,7 @@ public final class SessionStore {
     private func writePrivate(_ data: Data, to url: URL) throws {
         let temporary = directory.appendingPathComponent(".session-\(UUID().uuidString)")
         defer { try? files.removeItem(at: temporary) }
-        try TextFileStore.writeTemporary(data, to: temporary, mode: 0o600)
+        try TextFileStore.writeTemporary(data, to: temporary, mode: 0o600, fullSync: false)
         guard rename(temporary.path, url.path) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
     }
 }

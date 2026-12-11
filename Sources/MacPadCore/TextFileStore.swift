@@ -98,14 +98,15 @@ public enum TextFileStore {
         .existing(sha256: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())
     }
 
-    static func writeTemporary(_ data: Data, to url: URL, mode: mode_t) throws {
+    static func writeTemporary(_ data: Data, to url: URL, mode: mode_t, fullSync: Bool = true) throws {
         let descriptor = open(url.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, mode)
         guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         do {
             try handle.write(contentsOf: data)
-            // fsync leaves data in the drive cache on macOS; F_FULLFSYNC fails on some network volumes.
-            if fcntl(descriptor, F_FULLFSYNC) != 0 { try handle.synchronize() }
+            // fsync leaves data in the drive cache on macOS. Saved files get F_FULLFSYNC; autosaves only need the
+            // write ordering of F_BARRIERFSYNC. Both fail on some network volumes, which then fall back to fsync.
+            if fcntl(descriptor, fullSync ? F_FULLFSYNC : F_BARRIERFSYNC) != 0 { try handle.synchronize() }
             try handle.close()
         } catch {
             try? handle.close()

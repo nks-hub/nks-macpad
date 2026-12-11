@@ -28,9 +28,9 @@ extension EditorWindowController {
                     DispatchQueue.main.async {
                         guard let self, let note, self.notes.contains(where: { $0 === note }), note.revision == revision, !note.saving,
                               note.fileURL == url, !self.app.editingLocked else { return }
-                        // A tab restored without its file has nothing to lose and takes the file once it is back.
-                        let unloaded = note.savedText == nil && note.text.isEmpty
-                        if !unloaded && (note.isDocumentEdited || ambiguous) || loaded == nil {
+                        // A tab restored without its file is not edited, so it takes the file once it is back,
+                        // unless the stored encoding is one that decodes almost any bytes.
+                        if note.isDocumentEdited || loaded == nil || ambiguous {
                             note.externalChange = true
                         } else if let loaded {
                             note.externalChange = false
