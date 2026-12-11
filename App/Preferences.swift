@@ -28,6 +28,11 @@ enum Preferences {
         get { UserDefaults.standard.object(forKey: "autoUpdate") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "autoUpdate") }
     }
+    /// Download and verify updates in the background and install them at the next quit, without asking.
+    static var autoInstallUpdates: Bool {
+        get { UserDefaults.standard.bool(forKey: "autoInstallUpdates") }
+        set { UserDefaults.standard.set(newValue, forKey: "autoInstallUpdates") }
+    }
     static var lastUpdateCheck: Date? {
         get { UserDefaults.standard.object(forKey: "lastUpdateCheck") as? Date }
         set { UserDefaults.standard.set(newValue, forKey: "lastUpdateCheck") }

@@ -114,7 +114,9 @@ final class UpdaterTests: XCTestCase {
     @MainActor
     func testPreparedBundleIsCheckedAgainBeforeReplacingTargetOnQuit() throws {
         _ = NSApplication.shared
-        let updater = Updater(app: AppDelegate(sessionDirectory: directory.appendingPathComponent("Session")))
+        let app = AppDelegate(sessionDirectory: directory.appendingPathComponent("Session"))
+        defer { withExtendedLifetime(app) {} }
+        let updater = Updater(app: app)
         let installed = try fakeApp(identifier: "com.nkshub.macpad", version: "0.1.0")
         UserDefaults.standard.removeObject(forKey: "updateFailure")
         defer { UserDefaults.standard.removeObject(forKey: "updateFailure") }
@@ -157,6 +159,62 @@ final class UpdaterTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: installed.path)[.systemFileNumber] as? NSNumber, before)
         XCTAssertNil(UserDefaults.standard.string(forKey: "updateFailure"))
         XCTAssertFalse(FileManager.default.fileExists(atPath: again.path))
+    }
+
+    @MainActor
+    func testIdleActionRunsFromTheRunLoopSoNestedLoopsStillDrainTheMainQueue() async throws {
+        _ = NSApplication.shared
+        // Updater keeps its app unowned, so the test holds it for the whole run.
+        let app = AppDelegate(sessionDirectory: directory.appendingPathComponent("Session"))
+        defer { withExtendedLifetime(app) {} }
+        let updater = Updater(app: app)
+        var drained = false
+        var finished = false
+        // The download and feed callbacks reach the updater inside main-queue blocks. Quitting from there waited for a
+        // session write that finishes on the main queue, which GCD does not drain while one of its blocks is running.
+        DispatchQueue.main.async {
+            updater.whenIdle {
+                DispatchQueue.main.async { drained = true }
+                let deadline = Date().addingTimeInterval(2)
+                while !drained && Date() < deadline { RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.02)) }
+                finished = true
+            }
+        }
+        await waitUntil { finished }
+        XCTAssertTrue(drained)
+
+        // Control: the same nested loop run directly inside a main-queue block never sees the queued block.
+        var seenInside = true
+        var controlFinished = false
+        DispatchQueue.main.async {
+            var inner = false
+            DispatchQueue.main.async { inner = true }
+            let deadline = Date().addingTimeInterval(0.5)
+            while !inner && Date() < deadline { RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.02)) }
+            seenInside = inner
+            controlFinished = true
+        }
+        await waitUntil { controlFinished }
+        XCTAssertFalse(seenInside)
+    }
+
+    @MainActor
+    func testCancelledQuitKeepsTheUpdateForTheNextQuitWithoutRelaunch() {
+        _ = NSApplication.shared
+        let app = AppDelegate(sessionDirectory: directory.appendingPathComponent("Session"))
+        app.updater.relaunch = true
+        app.lockEditing(true)
+        XCTAssertEqual(app.applicationShouldTerminate(NSApp), .terminateCancel)
+        XCTAssertFalse(app.updater.relaunch)
+        app.lockEditing(false)
+    }
+
+    func testSignedButNotNotarizedBundleIsRefusedByGatekeeper() throws {
+        let (app, requirement) = try signedApp(in: "AdHoc", version: "9.0.0")
+        XCTAssertNoThrow(try Updater.checkSignature(app, requirement: requirement))
+        XCTAssertThrowsError(try Updater.verify(app, requirement: requirement)) {
+            guard case UpdateError.invalidSignature("Gatekeeper") = $0 else { return XCTFail("\($0)") }
+        }
     }
 
     func testGroupWritableFilesInArchiveAreRefusedAndReleasePageStaysOnGitHub() throws {

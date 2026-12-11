@@ -34,7 +34,7 @@
 - ✂️ **Line operations** - Insert date/time, duplicate, move, sort and remove exact duplicates; all undoable
 - 🎨 **Workspace** - Light, dark and system appearance, font, zoom, word wrap, line numbers, focus mode and always-on-top
 - ⚡ **Quick note** - Compact window, optional menu bar item and configurable global shortcut; works only while MacPad is running
-- 🔄 **Updates** - Daily check of GitHub releases; installs after you confirm, only if the download has the installed app's Developer ID signature and passes Gatekeeper, then relaunches with drafts restored
+- 🔄 **Updates** - Daily check of GitHub releases; installs after you confirm, or in the background at the next quit if you turn that on, only if the download has the installed app's Developer ID signature and passes Gatekeeper; drafts are restored afterwards
 - 🌐 **Localization** - English and Czech UI
 
 ## Requirements
@@ -99,7 +99,7 @@ The Open dialog includes an encoding selector and a text preview. Automatic mode
 - Saved version history is off by default. Enable it in **Settings → History** and open it from **File → Saved version history**. It stores previous file bytes in the local `History` subfolder without encryption. Limits are applied at launch, when saving and when opening history. Delete one file's history from the File menu or all history from Settings; turning recording off keeps existing versions. Discarded unsaved edits are never archived.
 - **View → Markdown preview** leaves the source unchanged. HTML is shown as text and images as labels; neither loads resources. Only HTTP/HTTPS links are clickable, and they open the system browser after a click. The preview uses Foundation and AppKit without a web view or an additional parser dependency.
 - No account, no cloud sync, no telemetry. Saving into a synced folder works, but concurrent edits can still conflict.
-- Once a day MacPad requests the latest release from `api.github.com`; the request carries no note content. Turn it off in **Settings → Updates**, or use **MacPad → Check for Updates…** manually. An update replaces the app only after you confirm and after its code signature matches the running app's designated requirement. Development builds are not signed, so they only link to the release page.
+- Once a day MacPad requests the latest release from `api.github.com`; the request carries no note content. Turn it off in **Settings → Updates**, or use **MacPad → Check for Updates…** manually. An update replaces the app only after you confirm, or at the next quit when **Install updates automatically when quitting** is on, and only after its code signature matches the running app's designated requirement; the staged copy is checked again just before the swap. Development builds are not signed, so they only link to the release page.
 
 ## Testing
 

@@ -182,6 +182,10 @@ final class PreferencesWindow: NSWindowController {
                                  target: self, action: #selector(changeAutoUpdate(_:)))
         automatic.state = Preferences.autoUpdate ? .on : .off
         page.addArrangedSubview(automatic)
+        let install = NSButton(checkboxWithTitle: L("Instalovat aktualizace automaticky při ukončení", "Install updates automatically when quitting"),
+                               target: self, action: #selector(changeAutoInstall(_:)))
+        install.state = Preferences.autoInstallUpdates ? .on : .off
+        page.addArrangedSubview(install)
         let detail = NSTextField(wrappingLabelWithString: L("Jednou denně se MacPad zeptá GitHubu, jestli vyšla nová verze. Požadavek neobsahuje nic z vašich poznámek. Aktualizace se nainstaluje až po potvrzení a jen tehdy, když ji podepsal stejný vývojář jako nainstalovaný MacPad.", "Once a day MacPad asks GitHub whether a new version is out. The request contains nothing from your notes. An update installs only after you confirm it, and only when it is signed by the same developer as the installed MacPad."))
         detail.textColor = .labelColor
         addRow(detail, to: page)
@@ -199,6 +203,7 @@ final class PreferencesWindow: NSWindowController {
 
     @objc func changeHistory(_ sender: NSButton) { Preferences.history = sender.state == .on }
     @objc func changeShortcuts(_ sender: NSButton) { Preferences.windowsShortcuts = sender.state == .on }
+    @objc func changeAutoInstall(_ sender: NSButton) { Preferences.autoInstallUpdates = sender.state == .on }
     @objc func changeAutoUpdate(_ sender: NSButton) {
         Preferences.autoUpdate = sender.state == .on
         app.updater.checkIfDue()

@@ -10,6 +10,11 @@ public struct UpdateRelease: Equatable, Sendable {
     public let sha256: String?
 }
 
+public enum UpdateFeedError: Error, Equatable {
+    /// A newer version is published, but its Apple Silicon archive is not attached (yet).
+    case archiveMissing(version: String)
+}
+
 /// Reads the GitHub "latest release" document produced by `scripts/release.sh` uploads.
 public enum UpdateFeed {
     private struct Release: Decodable {
@@ -31,9 +36,14 @@ public enum UpdateFeed {
         let release = try JSONDecoder().decode(Release.self, from: data)
         guard release.draft != true, release.prerelease != true else { return nil }
         let version = release.tag_name.hasPrefix("v") ? String(release.tag_name.dropFirst()) : release.tag_name
-        guard isNewer(version, than: current),
-              let asset = release.assets.first(where: { $0.name.hasPrefix("MacPad-\(version)-arm64") && $0.name.hasSuffix(".zip") })
-        else { return nil }
+        guard isNewer(version, than: current) else { return nil }
+        // The name release.sh produces: MacPad-<version>-arm64-<12 hex digits of the commit>.zip
+        guard let asset = release.assets.first(where: { asset in
+            let prefix = "MacPad-\(version)-arm64-"
+            guard asset.name.hasPrefix(prefix), asset.name.hasSuffix(".zip") else { return false }
+            let commit = asset.name.dropFirst(prefix.count).dropLast(4)
+            return commit.count == 12 && commit.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+        }) else { throw UpdateFeedError.archiveMissing(version: version) }
         let digest = asset.digest.flatMap { $0.hasPrefix("sha256:") ? String($0.dropFirst(7)).lowercased() : nil }
         return UpdateRelease(version: version, notes: release.body ?? "", pageURL: release.html_url,
                              archiveURL: asset.browser_download_url, sha256: digest)

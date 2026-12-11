@@ -39,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var editingLocked = false
     var eventLock: Any?
     lazy var updater = Updater(app: self)
+    private var terminationSignal: DispatchSourceSignal?
 
     func lockEditing(_ locked: Bool) {
         editingLocked = locked
@@ -126,6 +127,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.flushSession()
         }
         NSApp.activate(ignoringOtherApps: true)
+        // kill or launchd quits through the normal path, so drafts are flushed and a prepared update is installed.
+        signal(SIGTERM, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        source.setEventHandler { RunLoop.main.perform(inModes: [.common]) { NSApp.terminate(nil) } }
+        source.resume()
+        terminationSignal = source
         updater.start()
     }
 

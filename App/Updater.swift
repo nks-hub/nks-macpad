@@ -42,7 +42,12 @@ final class Updater: NSObject, NSMenuItemValidation {
     }
 
     var currentVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
-    private var feedURL: URL { UserDefaults.standard.string(forKey: "updateFeedURL").flatMap(URL.init(string:)) ?? Self.defaultFeed }
+    /// The override exists for testing against a local feed; other schemes are ignored.
+    private var feedURL: URL {
+        guard let custom = UserDefaults.standard.string(forKey: "updateFeedURL").flatMap(URL.init(string:)),
+              ["https", "file"].contains(custom.scheme) else { return Self.defaultFeed }
+        return custom
+    }
 
     func start() {
         if let failure = UserDefaults.standard.string(forKey: "updateFailure") {
@@ -95,6 +100,11 @@ final class Updater: NSObject, NSMenuItemValidation {
     private func finishCheck(_ result: Result<UpdateRelease?, Error>, userInitiated: Bool) {
         busy = false
         switch result {
+        case .failure(UpdateFeedError.archiveMissing(let version)):
+            if userInitiated {
+                app.showError(L("MacPad ", "MacPad ") + version + L(" už vyšel, ale jeho balík zatím není ke stažení. Zkuste to za chvíli.",
+                                                                    " is published, but its package is not available yet. Try again later."))
+            }
         case .failure(let error):
             if userInitiated { app.showError(L("Kontrola aktualizací selhala: ", "Checking for updates failed: ") + message(error)) }
         case .success(nil):
@@ -104,9 +114,9 @@ final class Updater: NSObject, NSMenuItemValidation {
             }
         case .success(let release?):
             Preferences.lastUpdateCheck = Date()
-            if userInitiated || UserDefaults.standard.string(forKey: "skippedUpdateVersion") != release.version {
-                whenIdle { self.offer(release, userInitiated: userInitiated) }
-            }
+            guard userInitiated || UserDefaults.standard.string(forKey: "skippedUpdateVersion") != release.version else { return }
+            if !userInitiated && Preferences.autoInstallUpdates { install(release, interactive: false) }
+            else { whenIdle { self.offer(release, userInitiated: userInitiated) } }
         }
     }
 
@@ -140,14 +150,15 @@ final class Updater: NSObject, NSMenuItemValidation {
         }
     }
 
-    func install(_ release: UpdateRelease) {
+    /// Interactive installs quit and relaunch right away; background installs wait for the next quit and say nothing.
+    func install(_ release: UpdateRelease, interactive: Bool = true) {
         guard !busy, prepared == nil else { return }
         let requirement: SecRequirement
         do {
             try Self.checkReplaceable(Bundle.main.bundleURL)
             requirement = try Self.runningAppRequirement()
         } catch {
-            offerManualDownload(release, reason: message(error))
+            if interactive { offerManualDownload(release, reason: message(error)) }
             return
         }
         busy = true
@@ -178,10 +189,10 @@ final class Updater: NSObject, NSMenuItemValidation {
                 switch result {
                 case .success(let value):
                     self.prepared = value
-                    self.relaunch = true
-                    self.quitToInstall()
+                    self.relaunch = interactive
+                    if interactive { self.quitToInstall() }
                 case .failure(let error):
-                    self.offerManualDownload(release, reason: self.message(error))
+                    if interactive { self.offerManualDownload(release, reason: self.message(error)) }
                 }
             }
         }.resume()
@@ -197,7 +208,7 @@ final class Updater: NSObject, NSMenuItemValidation {
     /// Runs the action from the run loop once no dialog, sheet, Save All, opening or saving is in progress.
     /// It must not run inside a main-queue block: terminate's deferred reply waits for session writes that
     /// finish on the main queue, which GCD does not drain while one of its blocks is still executing.
-    private func whenIdle(_ action: @escaping () -> Void) {
+    func whenIdle(_ action: @escaping () -> Void) {
         let busy = NSApp.modalWindow != nil || NSApp.windows.contains(where: { $0.attachedSheet != nil }) || app.editingLocked
             || app.pendingOpenCount > 0 || app.editors.contains { $0.notes.contains(where: \.saving) }
         if busy {

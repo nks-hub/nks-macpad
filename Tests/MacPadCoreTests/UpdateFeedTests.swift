@@ -30,7 +30,11 @@ final class UpdateFeedTests: XCTestCase {
         XCTAssertNil(try UpdateFeed.newerRelease(in: release(tag: "v0.2.0", assets: archive), than: "0.10.0"))
         XCTAssertNil(try UpdateFeed.newerRelease(in: release(tag: "v0.2.0", assets: archive, draft: true), than: "0.1.0"))
         XCTAssertNil(try UpdateFeed.newerRelease(in: release(tag: "v0.2.0", assets: archive, prerelease: true), than: "0.1.0"))
-        XCTAssertNil(try UpdateFeed.newerRelease(in: release(tag: "v0.2.0", assets: ["MacPad-0.2.0-x86_64.zip", "MacPad-0.1.0-arm64.zip"]), than: "0.1.0"))
+        for assets in [["MacPad-0.2.0-x86_64.zip", "MacPad-0.1.0-arm64-0123456789ab.zip"], ["MacPad-0.2.0-arm64-evil.zip"], []] {
+            XCTAssertThrowsError(try UpdateFeed.newerRelease(in: release(tag: "v0.2.0", assets: assets), than: "0.1.0")) {
+                XCTAssertEqual($0 as? UpdateFeedError, .archiveMissing(version: "0.2.0"))
+            }
+        }
         XCTAssertNil(try XCTUnwrap(UpdateFeed.newerRelease(in: release(tag: "v0.2.0", assets: archive), than: "0.1.0")).sha256)
         XCTAssertThrowsError(try UpdateFeed.newerRelease(in: Data("{}".utf8), than: "0.1.0"))
     }
