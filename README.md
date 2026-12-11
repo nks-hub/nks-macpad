@@ -3,7 +3,7 @@
 [![macOS 14 tests](https://github.com/nks-hub/nks-macpad/actions/workflows/macos-14.yml/badge.svg)](https://github.com/nks-hub/nks-macpad/actions/workflows/macos-14.yml)
 [![Deployment target](https://img.shields.io/badge/target-macOS%2014-111827.svg)](#requirements)
 [![Swift](https://img.shields.io/badge/Swift-AppKit-F05138.svg?logo=swift&logoColor=white)](https://developer.apple.com/documentation/appkit)
-[![Version](https://img.shields.io/badge/version-0.2.0-orange.svg)](#installation)
+[![Version](https://img.shields.io/badge/version-0.2.1-orange.svg)](#installation)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 > Native tabbed text editor for macOS with draft recovery, pinned notes and Windows 11 Notepad-style controls. Swift + AppKit, no external dependencies.
@@ -46,7 +46,7 @@
 
 ## Installation
 
-Download `MacPad-<version>-arm64-*.zip` from [Releases](https://github.com/nks-hub/nks-macpad/releases/latest), unzip it and move MacPad.app to Applications. The package is signed with a Developer ID and notarized by Apple. Version 0.2.0 checks for later releases itself.
+Download `MacPad-<version>-arm64-*.zip` from [Releases](https://github.com/nks-hub/nks-macpad/releases/latest), unzip it and move MacPad.app to Applications. The package is signed with a Developer ID and notarized by Apple. Version 0.2.1 checks for later releases itself; 0.2.0 users should install 0.2.1 by hand once.
 
 To build from source:
 
