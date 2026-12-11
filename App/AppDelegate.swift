@@ -101,7 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     if let frame = snapshot.frame { editor.window?.setFrame(NSRectFromString(frame), display: false) }
                     editor.refresh()
                     if snapshot.visible && !snapshot.quickNote { editor.showWindow(nil) }
-                    else if !snapshot.quickNote { editor.closedAt = .distantPast }
+                    else if !snapshot.quickNote { editor.closedAt = snapshot.closedAt ?? .distantPast }
                 }
                 if sessionStore.lastLoadWarning != nil {
                     showError(sessionStore.lastLoadRecoveredFromBackup

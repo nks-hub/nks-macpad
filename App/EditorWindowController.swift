@@ -612,7 +612,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSText
         captureSelection()
         return WindowSnapshot(id: id, notes: notes.map { $0.snapshot() }, activeNoteID: activeID,
                               frame: window.map { NSStringFromRect($0.frame) }, quickNote: quick,
-                              visible: window?.isVisible ?? false)
+                              visible: window?.isVisible ?? false, closedAt: window?.isVisible == true ? nil : closedAt)
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {

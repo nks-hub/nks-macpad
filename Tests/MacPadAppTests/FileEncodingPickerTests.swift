@@ -25,6 +25,24 @@ final class FileEncodingPickerTests: XCTestCase {
     }
 
     @MainActor
+    func testLargeFilePreviewReadsOnlyItsStartAndSurvivesASplitCharacter() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("large.txt")
+        // 65,535 ASCII bytes put the two-byte "ř" across the 64 KiB cut.
+        var data = Data(repeating: 0x61, count: 65_535)
+        data.append(contentsOf: Array("řádek\n".utf8))
+        data.append(Data(repeating: 0x62, count: 9 << 20))
+        try data.write(to: url)
+        XCTAssertEqual(try FileEncodingPicker.previewText(url, encoding: nil), String(repeating: "a", count: 800))
+        let utf16 = directory.appendingPathComponent("large16.txt")
+        var bytes = Data(Array("Př".utf16).flatMap { [UInt8($0 & 0xFF), UInt8($0 >> 8)] })
+        bytes.append(Data(repeating: 0x20, count: 9 << 20 | 1))
+        try bytes.write(to: utf16)
+        XCTAssertTrue(try FileEncodingPicker.previewText(utf16, encoding: .utf16LE).hasPrefix("Př"))
+    }
+
     func testInvalidUTF8PreviewCanBeCorrectedToWindows1250() async throws {
         _ = NSApplication.shared
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

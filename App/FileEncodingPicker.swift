@@ -86,7 +86,7 @@ final class FileEncodingPicker: NSView, NSOpenSavePanelDelegate {
         preview.string = L("Načítání náhledu…", "Loading preview…")
         let encoding = encoding
         queue.addOperation { [weak self] in
-            let result = Result { String(try TextFileStore.read(url, encoding: encoding).text.prefix(800)) }
+            let result = Result { try Self.previewText(url, encoding: encoding) }
             // Error alerts run inside the main queue's open callback; a run-loop callback also works in that modal loop.
             RunLoop.main.perform(inModes: [.default, .modalPanel, .eventTracking]) {
                 guard let self, self.generation == generation else { return }
@@ -100,4 +100,23 @@ final class FileEncodingPicker: NSView, NSOpenSavePanelDelegate {
     }
 
     func cancel() { generation += 1; queue.cancelAllOperations() }
+
+    /// Files over 8 MiB are previewed from their first 64 KiB; opening still reads and checks the whole file.
+    static func previewText(_ url: URL, encoding: TextEncoding?) throws -> String {
+        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        let size = (attributes[.size] as? NSNumber)?.intValue ?? 0
+        guard attributes[.type] as? FileAttributeType == .typeRegular, size > 8 << 20 else {
+            return String(try TextFileStore.read(url, encoding: encoding).text.prefix(800))
+        }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let head = try handle.read(upToCount: 65_536) ?? Data()
+        // The cut can split a UTF-8 sequence or a UTF-16 pair; dropping up to three bytes covers both.
+        var failure: Error?
+        for trim in 0...3 {
+            do { return String(try TextFileCodec.decode(head.dropLast(trim), encoding: encoding).text.prefix(800)) }
+            catch { failure = error }
+        }
+        throw failure ?? TextFileCodecError.invalidData(encoding ?? .utf8)
+    }
 }

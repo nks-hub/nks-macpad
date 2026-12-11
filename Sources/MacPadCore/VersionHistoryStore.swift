@@ -21,6 +21,8 @@ public final class VersionHistoryStore {
     private let maximumBytes: Int
     private let maximumAge: TimeInterval
     private let manager = FileManager.default
+    /// Archives skipped by the last read because they are damaged or from a newer app; they are kept until deleted.
+    public private(set) var unreadableEntries = 0
 
     private struct Record: Codable {
         let schema: Int
@@ -105,20 +107,27 @@ public final class VersionHistoryStore {
     private func load() throws -> [Stored] {
         try removeInterruptedArchives()
         var stored: [Stored] = []
+        var unreadable = 0
         for url in try files() {
             guard url.pathExtension == "json", let key = recordKey(url) else { continue }
-            let attributes = try manager.attributesOfItem(atPath: url.path)
-            guard attributes[.type] as? FileAttributeType == .typeRegular,
-                  let size = attributes[.size] as? NSNumber, size.intValue <= maximumBytes else {
-                throw VersionHistoryError.invalidEntry
+            // One damaged archive must not hide or block the history of every other file.
+            do {
+                let attributes = try manager.attributesOfItem(atPath: url.path)
+                guard attributes[.type] as? FileAttributeType == .typeRegular,
+                      let size = attributes[.size] as? NSNumber, size.intValue <= maximumBytes else {
+                    throw VersionHistoryError.invalidEntry
+                }
+                let data = try Data(contentsOf: url)
+                let record = try JSONDecoder().decode(Record.self, from: data)
+                guard record.schema == 1 else { throw VersionHistoryError.unsupportedVersion }
+                guard url.lastPathComponent == "\(key)-\(record.version.id.uuidString).json",
+                      record.version.archivedAt.timeIntervalSince1970.isFinite else { throw VersionHistoryError.invalidEntry }
+                stored.append(Stored(url: url, key: key, version: record.version, bytes: data.count))
+            } catch {
+                unreadable += 1
             }
-            let data = try Data(contentsOf: url)
-            let record = try JSONDecoder().decode(Record.self, from: data)
-            guard record.schema == 1 else { throw VersionHistoryError.unsupportedVersion }
-            guard url.lastPathComponent == "\(key)-\(record.version.id.uuidString).json",
-                  record.version.archivedAt.timeIntervalSince1970.isFinite else { throw VersionHistoryError.invalidEntry }
-            stored.append(Stored(url: url, key: key, version: record.version, bytes: data.count))
         }
+        unreadableEntries = unreadable
         return stored
     }
 

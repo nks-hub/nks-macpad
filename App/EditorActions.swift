@@ -388,15 +388,19 @@ extension EditorWindowController {
             guard range.location > 0 else { return }
             adjacent = value.lineRange(for: NSRange(location: range.location - 1, length: 0))
         }
-        let a = value.substring(with: range)
-        let b = value.substring(with: adjacent)
-        func withoutFinalNewline(_ text: String) -> String { text.hasSuffix("\n") ? String(text.dropLast()) : text }
-        let combined: String
-        if down { combined = withoutFinalNewline(b) + "\n" + withoutFinalNewline(a) + (b.hasSuffix("\n") ? "\n" : "") }
-        else { combined = withoutFinalNewline(a) + "\n" + withoutFinalNewline(b) + (a.hasSuffix("\n") ? "\n" : "") }
-        replaceRange(NSUnionRange(range, adjacent), with: combined, name: L("Přesunout řádek", "Move line"))
-        let movedLocation = down ? range.location + (withoutFinalNewline(b) as NSString).length + 1 : adjacent.location
-        let movedLength = (withoutFinalNewline(a) as NSString).length
-        view.setSelectedRange(NSRange(location: movedLocation, length: movedLength))
+        // Lines keep the separator of their position, whether it is LF, CRLF, CR or a Unicode line separator.
+        func split(_ lines: NSRange) -> (contents: String, separator: String) {
+            var contentsEnd = 0
+            value.getLineStart(nil, end: nil, contentsEnd: &contentsEnd, for: NSRange(location: max(lines.location, NSMaxRange(lines) - 1), length: 0))
+            contentsEnd = max(lines.location, min(contentsEnd, NSMaxRange(lines)))
+            return (value.substring(with: NSRange(location: lines.location, length: contentsEnd - lines.location)),
+                    value.substring(with: NSRange(location: contentsEnd, length: NSMaxRange(lines) - contentsEnd)))
+        }
+        let moved = split(range)
+        let (upper, lower) = down ? (moved, split(adjacent)) : (split(adjacent), moved)
+        replaceRange(NSUnionRange(range, adjacent), with: lower.contents + upper.separator + upper.contents + lower.separator,
+                     name: L("Přesunout řádek", "Move line"))
+        let movedLocation = down ? range.location + (lower.contents as NSString).length + (upper.separator as NSString).length : adjacent.location
+        view.setSelectedRange(NSRange(location: movedLocation, length: (moved.contents as NSString).length))
     }
 }

@@ -164,9 +164,12 @@ final class FileComparisonWindow: NSWindowController, NSWindowDelegate {
                     if case .existing(let hash) = value.disk.stamp { stamp = String(hash.prefix(12)) } else { stamp = "" }
                     self.diskLabel.stringValue = L("Disková verze", "Disk version") + " · \(stamp) · " + self.describe(value.disk.format)
                     self.stale = !value.matches(self.note) || !self.available
-                    self.status.stringValue = self.stale ? self.staleMessage : L("Rozdílné řádky: ", "Changed lines: ")
-                        + "−\(value.lines.localChanges.count) / +\(value.lines.diskChanges.count). "
-                        + L("Obě verze jsou pouze ke čtení.", "Both versions are read-only.")
+                    let counts = value.lines.isLimited
+                        ? L("Verze se liší ve více než 5 000 řádcích, rozdíly nejsou vyznačené. ",
+                            "The versions differ in more than 5,000 lines; differences are not marked. ")
+                        : L("Rozdílné řádky: ", "Changed lines: ") + "−\(value.lines.localChanges.count) / +\(value.lines.diskChanges.count). "
+                    self.status.stringValue = self.stale ? self.staleMessage
+                        : counts + L("Obě verze jsou pouze ke čtení.", "Both versions are read-only.")
                     self.checkCurrent()
                 case .failure(let error):
                     self.comparison = nil

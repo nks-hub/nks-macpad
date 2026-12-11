@@ -71,15 +71,18 @@ extension EditorWindowController {
     @objc func showHistory(_ sender: Any?) {
         guard !app.editingLocked, let url = active?.fileURL else { return }
         app.diskQueue.async { [weak self, app] in
-            let result = Result { try app.historyStore.versions(for: url) }
+            let result = Result { (try app.historyStore.versions(for: url), app.historyStore.unreadableEntries) }
             DispatchQueue.main.async {
                 guard let self, !app.editingLocked else { return }
                 switch result {
-                case .success(let versions):
+                case .success(let (versions, unreadable)):
+                    let damaged = unreadable == 0 ? "" : L(" Nečitelné záznamy historie (", " Unreadable history entries (") + "\(unreadable)"
+                        + L(") zůstávají na disku, dokud historii nevymažete.", ") stay on disk until you delete the history.")
                     if versions.isEmpty {
-                        app.showError(L("Pro tento soubor není uložená historie. Zapíná se v Nastavení → Historie.", "No saved history for this file. Enable it in Settings → History."))
+                        app.showError(L("Pro tento soubor není uložená historie. Zapíná se v Nastavení → Historie.", "No saved history for this file. Enable it in Settings → History.") + damaged)
                         return
                     }
+                    if !damaged.isEmpty { app.showError(damaged.trimmingCharacters(in: .whitespaces)) }
                     let formatter = DateFormatter()
                     formatter.locale = Preferences.interfaceLocale
                     formatter.dateStyle = .medium

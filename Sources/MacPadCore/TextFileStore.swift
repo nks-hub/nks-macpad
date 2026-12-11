@@ -70,6 +70,7 @@ public enum TextFileStore {
             let latest = try currentStamp(target)
             guard latest == expected else { throw TextFileStoreError.conflict(expected: expected, actual: latest) }
             try beforeReplace()
+            defer { syncDirectory(of: target) }
             if actual == .missing {
                 try manager.moveItem(at: temporary, to: target)
             } else {
@@ -96,6 +97,14 @@ public enum TextFileStore {
 
     private static func digest(_ data: Data) -> FileStamp {
         .existing(sha256: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())
+    }
+
+    /// Makes a finished rename durable after power loss. The data itself is already synced, so failures are ignored.
+    static func syncDirectory(of url: URL) {
+        let descriptor = open(url.deletingLastPathComponent().path, O_RDONLY)
+        guard descriptor >= 0 else { return }
+        _ = fsync(descriptor)
+        close(descriptor)
     }
 
     static func writeTemporary(_ data: Data, to url: URL, mode: mode_t, fullSync: Bool = true) throws {

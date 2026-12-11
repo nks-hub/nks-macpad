@@ -207,8 +207,11 @@ extension EditorWindowController: NSMenuItemValidation {
         case #selector(compareWithDisk(_:)): return active?.fileURL != nil && active?.saving == false
         case #selector(showHistory(_:)), #selector(clearFileHistory(_:)): return active?.fileURL != nil
         case #selector(sortLines(_:)), #selector(uniqueLines(_:)): return (textView?.selectedRange().length ?? 0) > 0
-        case #selector(saveNote(_:)), #selector(saveAs(_:)), #selector(closeNote(_:)), #selector(AppDelegate.closeCurrent(_:)):
+        case #selector(saveNote(_:)), #selector(saveAs(_:)), #selector(AppDelegate.closeCurrent(_:)):
             return active != nil && active?.saving == false && !busyClosing
+        case #selector(closeNote(_:)):
+            // The tab context menu passes its tab in representedObject, which need not be the active one.
+            return noteFor(menuItem).map { !$0.saving } == true && !busyClosing
         case #selector(setEncoding(_:)): menuItem.state = active?.format.encoding.rawValue == menuItem.representedObject as? String ? .on : .off
         case #selector(setLineEnding(_:)): menuItem.state = active?.format.lineEnding.rawValue == menuItem.representedObject as? String ? .on : .off
         default: break

@@ -63,14 +63,22 @@ final class UsabilityTests: XCTestCase {
         editor.findAll.stringValue = "needle"
         editor.showSearchAll(nil)
         await waitUntil { editor.results.arrangedSubviews.contains { $0 is NSTextField } }
-        let field = try XCTUnwrap(editor.findAll.currentEditor() as? NSTextView)
-        XCTAssertTrue(editor.control(editor.findAll, textView: field, doCommandBy: #selector(NSResponder.moveDown(_:))))
-        XCTAssertTrue(editor.control(editor.findAll, textView: field, doCommandBy: #selector(NSResponder.moveDown(_:))))
-        XCTAssertTrue(editor.control(editor.findAll, textView: field, doCommandBy: #selector(NSResponder.moveDown(_:))))
-        XCTAssertTrue(editor.control(editor.findAll, textView: field, doCommandBy: #selector(NSResponder.insertNewline(_:))))
+        let window = try XCTUnwrap(editor.window)
+        // Real key events through the window, so a disconnected field delegate would fail the test.
+        func press(_ characters: String, code: UInt16, flags: NSEvent.ModifierFlags = []) throws {
+            XCTAssertTrue(window.makeFirstResponder(editor.findAll) || window.firstResponder === editor.findAll.currentEditor())
+            window.sendEvent(try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: characters,
+                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)))
+        }
+        let down = String(UnicodeScalar(NSDownArrowFunctionKey)!), up = String(UnicodeScalar(NSUpArrowFunctionKey)!)
+        try press(down, code: 125, flags: [.numericPad, .function])
+        try press(down, code: 125, flags: [.numericPad, .function])
+        try press(down, code: 125, flags: [.numericPad, .function])
+        try press("\r", code: 36)
         XCTAssertEqual(editor.textView?.selectedRange(), NSRange(location: 20, length: 6))
-        XCTAssertTrue(editor.control(editor.findAll, textView: field, doCommandBy: #selector(NSResponder.moveUp(_:))))
-        XCTAssertTrue(editor.control(editor.findAll, textView: field, doCommandBy: #selector(NSResponder.insertNewline(_:))))
+        try press(up, code: 126, flags: [.numericPad, .function])
+        try press("\r", code: 36)
         XCTAssertEqual(editor.textView?.selectedRange(), NSRange(location: 6, length: 6))
         XCTAssertEqual(editor.results.arrangedSubviews.compactMap { ($0 as? NSTextField)?.stringValue }.last,
                        plural(2, cs: ("výsledek", "výsledky", "výsledků"), en: ("result", "results")))
@@ -105,6 +113,43 @@ final class UsabilityTests: XCTestCase {
         app.reopenClosedWindow(nil)
         XCTAssertEqual(editor.window?.isVisible, true)
         XCTAssertNil(app.closedWindow)
+    }
+
+    @MainActor
+    func testMovingLinesKeepsEachSeparatorInItsPlace() throws {
+        let app = makeApp()
+        defer { finish() }
+        let editor = app.makeWindow()
+        for (text, caret, expected) in [("a\r\nb\r\nc", 0, "b\r\na\r\nc"), ("one\u{2028}two\nthree", 0, "two\u{2028}one\nthree"),
+                                        ("x\ny", 2, "y\nx")] {
+            let note = note(text)
+            editor.addNote(note)
+            editor.textView?.setSelectedRange(NSRange(location: caret, length: 0))
+            if caret == 0 { editor.moveLines(down: true) } else { editor.moveLines(down: false) }
+            XCTAssertEqual(note.text, expected)
+        }
+    }
+
+    @MainActor
+    func testTabContextCloseUsesTheClickedTabAndHiddenWindowsKeepTheirCloseTime() {
+        let app = makeApp()
+        defer { finish() }
+        let editor = app.makeWindow()
+        let first = note("first")
+        let second = note("second")
+        editor.addNote(first)
+        editor.addNote(second)
+        editor.select(first.id)
+        second.saving = true
+        let item = NSMenuItem(title: "Close", action: #selector(EditorWindowController.closeNote(_:)), keyEquivalent: "")
+        item.representedObject = second.id
+        XCTAssertFalse(editor.validateMenuItem(item))
+        item.representedObject = first.id
+        XCTAssertTrue(editor.validateMenuItem(item))
+        second.saving = false
+        let closed = Date(timeIntervalSince1970: 1_000)
+        editor.closedAt = closed
+        XCTAssertEqual(editor.snapshot().closedAt, closed)
     }
 
     @MainActor

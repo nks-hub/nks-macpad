@@ -69,10 +69,12 @@ public struct WindowSnapshot: Codable, Sendable {
     public var frame: String?
     public var quickNote: Bool
     public var visible: Bool
+    /// When a hidden window was closed; older sessions without it still load.
+    public var closedAt: Date?
 
     public init(
         id: UUID = UUID(), notes: [NoteSnapshot] = [], activeNoteID: UUID? = nil,
-        frame: String? = nil, quickNote: Bool = false, visible: Bool = true
+        frame: String? = nil, quickNote: Bool = false, visible: Bool = true, closedAt: Date? = nil
     ) {
         self.id = id
         self.notes = notes
@@ -80,6 +82,7 @@ public struct WindowSnapshot: Codable, Sendable {
         self.frame = frame
         self.quickNote = quickNote
         self.visible = visible
+        self.closedAt = closedAt
     }
 }
 
@@ -168,6 +171,13 @@ public final class SessionStore {
             throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
         }
         lockDescriptor = descriptor
+        // Temporary copies left by a crash before their rename can hold discarded drafts in plain text.
+        for name in (try? files.contentsOfDirectory(atPath: directory.path)) ?? [] where name.hasPrefix(".session-") {
+            let url = directory.appendingPathComponent(name)
+            if (try? files.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType) == .typeRegular {
+                try? files.removeItem(at: url)
+            }
+        }
     }
 
     public func load() throws -> SessionSnapshot? {
@@ -292,5 +302,6 @@ public final class SessionStore {
         defer { try? files.removeItem(at: temporary) }
         try TextFileStore.writeTemporary(data, to: temporary, mode: 0o600, fullSync: false)
         guard rename(temporary.path, url.path) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        TextFileStore.syncDirectory(of: url)
     }
 }
