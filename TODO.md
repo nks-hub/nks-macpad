@@ -90,8 +90,9 @@ Implementace editoru a rozšíření E01 až E08 i R01 až R04 je ve zdrojích. 
 - [x] Zkontrolovat obsah i historii Gitu před zveřejněním na citlivé údaje a nechtěné soubory.
 - [x] Doplnit ověřený návod k sestavení a spuštění, licenci MIT a známá omezení.
 - [x] Zveřejnit repozitář nks-hub/nks-macpad podle zadání.
-- [x] Vydat nový podepsaný a notarizovaný balíček: 0.2.0 z `56211e9` a 0.2.1 z `a809a6e` (notarizace přijata, Gatekeeper s karanténou prošel) jako vydání na GitHubu. 0.2.1 opravuje instalátor aktualizací z 0.2.0, který se mohl při ukončení zaseknout.
-- [ ] Ověřit instalaci aktualizace kliknutím v běžící aplikaci; testovací 0.1.9 našla 0.2.0 v místním feedu a nabídla ji, klik a nové spuštění zatím neproběhly, protože Mac byl zamčený.
+- [x] Vydat nový podepsaný a notarizovaný balíček: 0.2.0 z `56211e9`, 0.2.1 z `a809a6e` a 0.2.2 z `f5e3ad6` (notarizace přijata, Gatekeeper s karanténou prošel) jako vydání na GitHubu. 0.2.1 opravuje instalátor aktualizací z 0.2.0, který se mohl při ukončení zaseknout.
+- [x] Ověřit instalaci aktualizace v běžící aplikaci bez obsluhy: podepsaná 0.1.9 našla v místním feedu notarizovanou 0.2.2, stáhla a ověřila ji na pozadí, po SIGTERM se ukončila a nainstalovala ji (podpis i Gatekeeper prošly), nová verze obnovila koncept. Příkaz pro nové spuštění s předanou složkou poznámek prošel samostatně.
+- [ ] Projít dialog „Nainstalovat a restartovat“ kliknutím; vzdálené klikání na tomto Macu blokuje TCC a zamčená obrazovka.
 
 ## G. Návrhy pro verzi 1.1
 
