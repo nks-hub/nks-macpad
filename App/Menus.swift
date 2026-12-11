@@ -159,7 +159,9 @@ extension AppDelegate: NSMenuItemValidation {
         case #selector(cancelOpening(_:)): return pendingOpenCount > 0
         case #selector(reopenClosed(_:)): return !closedFiles.isEmpty && !editingLocked
         case #selector(reopenClosedWindow(_:)): return closedWindow != nil && !editingLocked
-        case #selector(saveAll(_:)): return !editingLocked && editors.contains { $0.notes.contains(where: \.isDocumentEdited) }
+        case #selector(saveAll(_:)):
+            let notes = editors.flatMap(\.notes)
+            return !editingLocked && notes.contains(where: \.isDocumentEdited) && !notes.contains(where: \.saving)
         case #selector(closeCurrent(_:)): break
         default: return true
         }
@@ -183,6 +185,8 @@ extension AppDelegate: NSMenuItemValidation {
         let preferences = preferencesWindow ?? PreferencesWindow(app: self)
         preferencesWindow = preferences
         preferences.refreshEditorOptions()
+        // A shortcut recorder left focused when Settings closed would swallow Cmd+W and Cmd+Q.
+        preferences.window?.makeFirstResponder(nil)
         preferences.showWindow(nil)
     }
 }

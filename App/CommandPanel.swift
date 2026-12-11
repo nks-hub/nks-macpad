@@ -135,7 +135,8 @@ extension EditorWindowController {
                       action != #selector(showCommands(_:)),
                       let target = NSApp.target(forAction: action, to: item.target, from: item) else { continue }
                 if let validator = target as? NSMenuItemValidation, !validator.validateMenuItem(item) { continue }
-                choices.append(CommandChoice(title: prefix + " › " + item.title) { NSApp.sendAction(action, to: item.target, from: item) })
+                // Sent to the target that validated it; after the palette closes the editor is first responder again.
+                choices.append(CommandChoice(title: prefix + " › " + item.title) { NSApp.sendAction(action, to: target, from: item) })
             }
         }
         if let menu = NSApp.mainMenu { visit(menu, prefix: "") }

@@ -149,7 +149,11 @@ extension EditorWindowController {
     }
 
     func openHighlightedResult() {
-        (resultButtons.first(where: \.isHighlighted) ?? resultButtons.first)?.invoke(nil)
+        guard let button = resultButtons.first(where: \.isHighlighted) ?? resultButtons.first else {
+            openFirstResultWhenReady = searchWork?.isFinished == false
+            return
+        }
+        button.invoke(nil)
     }
 
     @objc func showSearchAll(_ sender: Any?) {
@@ -214,6 +218,10 @@ extension EditorWindowController {
                 self.results.addArrangedSubview(label)
                 self.window?.contentView?.layoutSubtreeIfNeeded()
                 self.window?.recalculateKeyViewLoop()
+                if self.openFirstResultWhenReady {
+                    self.openFirstResultWhenReady = false
+                    self.resultButtons.first?.invoke(nil)
+                }
             }
         }
         searchWork = work
@@ -270,6 +278,7 @@ extension EditorWindowController {
         if !findAll.isHidden {
             searchWork?.cancel()
             searchGeneration += 1
+            openFirstResultWhenReady = false
             findAll.isHidden = true
             resultsScroller.isHidden = true
             window?.makeFirstResponder(textView)

@@ -38,6 +38,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSText
     var searchWork: BlockOperation?
     var searchGeneration = 0
     var busyClosing = false
+    /// Return pressed in the search-all field before its results arrived.
+    var openFirstResultWhenReady = false
     /// Set when the window is hidden by closing it with recovery on (or restored hidden); Reopen Closed Window picks the latest.
     var closedAt: Date?
     private var tabsWidth: NSLayoutConstraint?

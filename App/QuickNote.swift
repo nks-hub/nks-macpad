@@ -62,7 +62,8 @@ final class ShortcutRecorder: NSButton {
     static func usedByMenu(_ event: NSEvent, flags: NSEvent.ModifierFlags) -> Bool {
         func search(_ menu: NSMenu) -> Bool {
             menu.items.contains { item in
-                (item.keyEquivalent.lowercased() == event.charactersIgnoringModifiers?.lowercased()
+                // With Shift, charactersIgnoringModifiers gives "}" for the "]" key equivalent of Next tab.
+                (item.keyEquivalent.lowercased() == (event.characters(byApplyingModifiers: []) ?? event.charactersIgnoringModifiers)?.lowercased()
                     && item.keyEquivalentModifierMask.intersection([.command, .option, .control, .shift]) == flags)
                     || item.submenu.map(search) == true
             }
@@ -85,8 +86,10 @@ extension AppDelegate {
                 statusItem?.button?.action = #selector(quickNote(_:))
             }
         } else if let statusItem { NSStatusBar.system.removeStatusItem(statusItem); self.statusItem = nil }
-        if let code = UserDefaults.standard.object(forKey: "quickKey") as? Int {
-            _ = registerShortcut(keyCode: UInt32(clamping: code), modifiers: UInt32(clamping: UserDefaults.standard.integer(forKey: "quickModifiers")))
+        let savedModifiers = UInt32(clamping: UserDefaults.standard.integer(forKey: "quickModifiers"))
+        // Version 0.1.0 accepted Option-only shortcuts, which take typed characters away from every app.
+        if let code = UserDefaults.standard.object(forKey: "quickKey") as? Int, savedModifiers & UInt32(cmdKey | controlKey) != 0 {
+            _ = registerShortcut(keyCode: UInt32(clamping: code), modifiers: savedModifiers)
         } else {
             hotKey = nil
             registeredShortcut = nil

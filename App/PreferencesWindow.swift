@@ -192,6 +192,7 @@ final class PreferencesWindow: NSWindowController {
 
     /// View menu commands change these too, so the page is refreshed whenever Settings is shown.
     func refreshEditorOptions() {
+        fontLabel.stringValue = Preferences.fontLabel
         wrap.state = Preferences.wrap ? .on : .off
         lines.state = UserDefaults.standard.bool(forKey: "lineNumbers") ? .on : .off
     }
