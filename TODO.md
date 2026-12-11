@@ -90,7 +90,8 @@ Implementace editoru a rozšíření E01 až E08 i R01 až R04 je ve zdrojích. 
 - [x] Zkontrolovat obsah i historii Gitu před zveřejněním na citlivé údaje a nechtěné soubory.
 - [x] Doplnit ověřený návod k sestavení a spuštění, licenci MIT a známá omezení.
 - [x] Zveřejnit repozitář nks-hub/nks-macpad podle zadání.
-- [ ] Po přejímce vytvořit a vydat nový podepsaný a notarizovaný balíček v rámci zadání k vydání; ověřený balíček z `3206e99` ještě neobsahuje pozdější opravy.
+- [x] Vydat nový podepsaný a notarizovaný balíček: 0.2.0 z `56211e9` (notarizace přijata, Gatekeeper prošel) jako vydání na GitHubu.
+- [ ] Ověřit instalaci aktualizace kliknutím v běžící aplikaci; testovací 0.1.9 našla 0.2.0 v místním feedu a nabídla ji, klik a nové spuštění zatím neproběhly, protože Mac byl zamčený.
 
 ## G. Návrhy pro verzi 1.1
 

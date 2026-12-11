@@ -46,7 +46,9 @@
 
 ## Installation
 
-MacPad is in development (0.2.0). A signed and notarized release is not published yet, so build it from source:
+Download `MacPad-<version>-arm64-*.zip` from [Releases](https://github.com/nks-hub/nks-macpad/releases/latest), unzip it and move MacPad.app to Applications. The package is signed with a Developer ID and notarized by Apple. Version 0.2.0 checks for later releases itself.
+
+To build from source:
 
 ```sh
 git clone https://github.com/nks-hub/nks-macpad.git
@@ -106,7 +108,7 @@ bash scripts/build.sh test
 CONFIGURATION=Release bash scripts/build.sh test
 ```
 
-Revision `1b8cf91` passed 143 automated tests on macOS 15.7.4 in Release: 48 for the file layer, recovery, history and line comparison, 95 for AppKit, lifecycle, split editing, Markdown, printing, keyboard navigation, contrast and performance. GUI checks also cover PDF output, the menu bar quick note, search results, settings and window controls with VoiceOver in English and Czech. On an Apple M1 Pro, opening a 50 MiB file with short ASCII lines takes 746 ms (median) and inserting a character at the end 8 ms; in a 10 MiB file of Czech text the insert takes 24 ms. Details and measurement limits are in [docs/VALIDATION.md](docs/VALIDATION.md).
+Revision `78f9efb` passed 158 automated tests (51 core, 107 AppKit) on macOS 27.2.1 with Xcode 27.2 in Release. On that system `orderOut` starts a window animation on a GCD thread that never finishes inside `xctest`; after about 60 closed test windows the 64-thread pool was exhausted, so the test bundle turns off automatic window animations. Revision `1b8cf91` passed 143 automated tests on macOS 15.7.4 in Release: 48 for the file layer, recovery, history and line comparison, 95 for AppKit, lifecycle, split editing, Markdown, printing, keyboard navigation, contrast and performance. GUI checks also cover PDF output, the menu bar quick note, search results, settings and window controls with VoiceOver in English and Czech. On an Apple M1 Pro, opening a 50 MiB file with short ASCII lines takes 746 ms (median) and inserting a character at the end 8 ms; in a 10 MiB file of Czech text the insert takes 24 ms. Details and measurement limits are in [docs/VALIDATION.md](docs/VALIDATION.md).
 
 Set `MACPAD_SESSION_DIR` to a separate folder for isolated test runs. Do not use real personal notes as test data.
 
