@@ -5,7 +5,7 @@ extension EditorWindowController {
     func checkExternalChanges() {
         guard !app.editingLocked else { return }
         for note in notes {
-            guard let url = note.fileURL, !note.saving else { continue }
+            guard let url = note.fileURL, !note.saving, note.pendingRestore == nil else { continue }
             let revision = note.revision
             let expected = note.stamp
             let encoding = note.format.encoding

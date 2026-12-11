@@ -45,6 +45,8 @@ final class TextDocument: NSDocument {
     var saving = false
     var externalChange = false
     var historyFailure: String?
+    /// The session entry of a restored clean tab whose file is still being read.
+    var pendingRestore: NoteSnapshot?
 
     init(id: UUID = UUID()) {
         self.id = id
@@ -84,7 +86,10 @@ final class TextDocument: NSDocument {
     }
 
     func load(_ url: URL, encoding: TextEncoding? = nil) throws {
-        let loaded = try TextFileStore.read(url, encoding: encoding)
+        apply(try TextFileStore.read(url, encoding: encoding), from: url)
+    }
+
+    private func apply(_ loaded: LoadedText, from url: URL) {
         text = loaded.text
         savedText = text
         format = loaded.format
@@ -120,7 +125,41 @@ final class TextDocument: NSDocument {
                             scrollY: scrollY, textOnDisk: onDisk)
     }
 
-    convenience init(snapshot: NoteSnapshot) {
+    /// Reads a restored clean file; safe off the main thread.
+    static func readForRestore(_ url: URL, snapshot: NoteSnapshot) throws -> LoadedText {
+        let loaded = try TextFileStore.read(url, encoding: snapshot.format.encoding)
+        // UTF-8 detection only wins with real evidence: UTF-16 text also decodes as UTF-8 with NUL characters.
+        if snapshot.format.isAmbiguous, loaded.stamp != snapshot.stamp, let fresh = try? TextFileStore.read(url),
+           !fresh.text.contains("\0"), fresh.text.unicodeScalars.contains(where: { !$0.isASCII }) {
+            return fresh
+        }
+        return loaded
+    }
+
+    /// Installs the file read for a pending restore. Returns false when nothing changed.
+    @discardableResult
+    func finishRestore(_ result: Result<LoadedText, Error>, from url: URL) -> Bool {
+        guard let snapshot = pendingRestore else { return false }
+        pendingRestore = nil
+        guard savedText == nil else { return false }
+        guard text.isEmpty, case .success(let loaded) = result else {
+            // Unreadable, or typed into before the file arrived: saving must not replace the file unseen.
+            externalChange = true
+            stamp = nil
+            return true
+        }
+        apply(loaded, from: url)
+        restoreSelection(snapshot)
+        return true
+    }
+
+    private func restoreSelection(_ snapshot: NoteSnapshot) {
+        let length = (text as NSString).length
+        let location = min(max(0, snapshot.selectionLocation), length)
+        selection = NSRange(location: location, length: min(max(0, snapshot.selectionLength), length - location))
+    }
+
+    convenience init(snapshot: NoteSnapshot, readFile: Bool = true) {
         self.init(id: snapshot.id)
         text = snapshot.text
         savedText = snapshot.savedText
@@ -130,25 +169,12 @@ final class TextDocument: NSDocument {
         stamp = snapshot.stamp
         if snapshot.textOnDisk, let fileURL {
             // Nothing unsaved was stored, so a file that is gone or unreadable only gets flagged.
-            do {
-                try load(fileURL, encoding: snapshot.format.encoding)
-                // UTF-8 detection only wins with real evidence: UTF-16 text also decodes as UTF-8 with NUL characters.
-                if snapshot.format.isAmbiguous, stamp != snapshot.stamp, let fresh = try? TextFileStore.read(fileURL),
-                   !fresh.text.contains("\0"), fresh.text.unicodeScalars.contains(where: { !$0.isASCII }) {
-                    try? load(fileURL)
-                }
-            } catch {
-                externalChange = true
-                // With no baseline, an unchanged stamp would let Save replace the file with this empty tab.
-                stamp = nil
-            }
+            pendingRestore = snapshot
+            if readFile { finishRestore(Result { try Self.readForRestore(fileURL, snapshot: snapshot) }, from: fileURL) }
         }
         customTitle = snapshot.title
         pinned = snapshot.pinned
-        let length = (text as NSString).length
-        let location = min(max(0, snapshot.selectionLocation), length)
-        selection = NSRange(location: location,
-                            length: min(max(0, snapshot.selectionLength), length - location))
+        restoreSelection(snapshot)
         scrollY = max(0, snapshot.scrollY)
     }
 }

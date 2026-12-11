@@ -316,6 +316,73 @@ final class LifecycleReviewTests: XCTestCase {
     }
 
     @MainActor
+    func testRestoredFileIsReadLaterAndTypingBeforeItArrivesIsProtected() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("later.txt")
+        try Data("first line\nsecond line".utf8).write(to: file)
+        let note = TextDocument()
+        try note.load(file)
+        note.selection = NSRange(location: 11, length: 6)
+        let snapshot = note.snapshot()
+
+        let pending = TextDocument(snapshot: snapshot, readFile: false)
+        XCTAssertNotNil(pending.pendingRestore)
+        XCTAssertEqual(pending.text, "")
+        XCTAssertFalse(pending.isDocumentEdited)
+        XCTAssertTrue(pending.snapshot().textOnDisk, "Quitting before the read finishes keeps the file reference")
+        XCTAssertTrue(pending.finishRestore(Result { try TextDocument.readForRestore(file, snapshot: snapshot) }, from: file))
+        XCTAssertEqual(pending.text, "first line\nsecond line")
+        XCTAssertEqual(pending.selection, NSRange(location: 11, length: 6))
+        XCTAssertFalse(pending.isDocumentEdited)
+        XCTAssertFalse(pending.finishRestore(.failure(CocoaError(.fileReadUnknown)), from: file))
+
+        let typed = TextDocument(snapshot: snapshot, readFile: false)
+        typed.changed(to: "typed first")
+        typed.finishRestore(Result { try TextDocument.readForRestore(file, snapshot: snapshot) }, from: file)
+        XCTAssertEqual(typed.text, "typed first")
+        XCTAssertTrue(typed.externalChange)
+        XCTAssertNil(typed.stamp)
+    }
+
+    @MainActor
+    func testSaveRefusesAPathReplacedBySymlink() async throws {
+        _ = NSApplication.shared
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("note.txt")
+        let other = directory.appendingPathComponent("other.txt")
+        try Data("same".utf8).write(to: file)
+        try Data("same".utf8).write(to: other)
+        let app = AppDelegate(sessionDirectory: directory.appendingPathComponent("session"))
+        let editor = app.makeWindow()
+        let note = TextDocument()
+        try note.load(file)
+        editor.addNote(note)
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.createSymbolicLink(at: file, withDestinationURL: other)
+        note.changed(to: "edited")
+        var alerts = 0
+        let timer = Timer(timeInterval: 0.01, repeats: true) { _ in
+            if let modal = NSApp.modalWindow {
+                alerts += 1
+                NSApp.stopModal(withCode: .alertFirstButtonReturn)
+                modal.orderOut(nil)
+            }
+        }
+        RunLoop.main.add(timer, forMode: .modalPanel)
+        defer { timer.invalidate(); editor.window?.orderOut(nil) }
+        var saved: Bool?
+        app.save(note) { saved = $0 }
+        await waitUntil { saved != nil }
+        XCTAssertEqual(saved, false)
+        XCTAssertEqual(alerts, 1)
+        XCTAssertEqual(try String(contentsOf: other), "same")
+    }
+
+    @MainActor
     func testDeletedFileKeepsItsTextInTheSession() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

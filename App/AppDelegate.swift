@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var previousEditor: EditorWindowController?
     var closedFiles: [(URL, NSRange)] = []
     let diskQueue = DispatchQueue(label: "MacPad.disk", qos: .userInitiated)
+    let restoreQueue = DispatchQueue(label: "MacPad.restore", qos: .userInitiated)
     let readQueue: OperationQueue = {
         let queue = OperationQueue()
         queue.name = "MacPad.open"
@@ -94,7 +95,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if Preferences.restore, let session = try sessionStore.load() {
                 for snapshot in session.windows {
                     let editor = makeWindow(quick: snapshot.quickNote, id: snapshot.id)
-                    editor.notes = snapshot.notes.map(TextDocument.init(snapshot:))
+                    // Clean files are read after the windows appear, so a slow volume does not hold up the drafts.
+                    editor.notes = snapshot.notes.map { TextDocument(snapshot: $0, readFile: false) }
                     editor.activeID = snapshot.activeNoteID ?? editor.notes.first?.id
                     if let frame = snapshot.frame { editor.window?.setFrame(NSRectFromString(frame), display: false) }
                     editor.refresh()
@@ -118,12 +120,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             editors.first(where: { !$0.quick })?.showWindow(nil)
         }
         updateStatusItem()
+        readRestoredFiles()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             guard let self, self.sessionPending else { return }
             self.flushSession()
         }
         NSApp.activate(ignoringOtherApps: true)
         updater.start()
+    }
+
+    /// Reads the files of restored clean tabs off the main thread, one at a time.
+    func readRestoredFiles() {
+        for note in editors.flatMap(\.notes) {
+            guard let snapshot = note.pendingRestore, let url = note.fileURL else { continue }
+            restoreQueue.async {
+                let result = Result { try TextDocument.readForRestore(url, snapshot: snapshot) }
+                DispatchQueue.main.async { [weak self, weak note] in
+                    guard let self, let note, note.finishRestore(result, from: url) else { return }
+                    self.editors.forEach { $0.reload(note); $0.updateStatus() }
+                    self.refreshSearchResults()
+                }
+            }
+        }
     }
 
     var activeEditor: EditorWindowController? {
@@ -336,6 +354,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let url = target else { completion(false); return }
         // A file tab whose contents were never read has no text of its own to write over the file.
         if !saveAs, note.savedText == nil, note.text.isEmpty { save(note, as: true, completion: completion); return }
+        // The path was resolved when the file was opened; a symlink there now would send the text to another file.
+        if (try? FileManager.default.destinationOfSymbolicLink(atPath: url.path)) != nil {
+            handleSaveError(TextFileStoreError.conflict(expected: expected, actual: .missing), note: note, completion: completion)
+            return
+        }
         if editors.flatMap(\.notes).contains(where: { other in
             guard other !== note, let otherURL = other.fileURL else { return false }
             if otherURL.standardizedFileURL == url { return true }
@@ -522,6 +545,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return .terminateCancel
         }
         lockEditing(true)
+        // Replies must come after this method has returned .terminateLater; the steps below can finish synchronously.
+        RunLoop.main.perform(inModes: [.common]) { self.resolveTermination() }
+        return .terminateLater
+    }
+
+    private func resolveTermination() {
         if Preferences.restore {
             flushSession { ok in
                 if ok { NSApp.reply(toApplicationShouldTerminate: true); return }
@@ -549,7 +578,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
-        return .terminateLater
     }
 
     func finishQuit(_ shouldQuit: Bool) {
