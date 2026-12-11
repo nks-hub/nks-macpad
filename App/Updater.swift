@@ -18,12 +18,22 @@ enum UpdateError: Error {
 /// and swaps the bundle when the app quits.
 final class Updater: NSObject, NSMenuItemValidation {
     static let defaultFeed = URL(string: "https://api.github.com/repos/nks-hub/nks-macpad/releases/latest")!
+    static let releasesPage = URL(string: "https://github.com/nks-hub/nks-macpad/releases")!
+
+    /// A verified update waiting for the app to quit, with what it was verified against.
+    struct Prepared {
+        let bundle: URL
+        let directory: URL
+        let requirement: SecRequirement
+        let identifier: String
+        let version: String
+    }
     unowned let app: AppDelegate
     private let session = URLSession(configuration: .ephemeral)
     private var timer: Timer?
     private(set) var busy = false
-    /// Verified bundle waiting for the app to quit, and whether MacPad should start again afterwards.
-    var prepared: (bundle: URL, directory: URL)?
+    var prepared: Prepared?
+    /// Whether MacPad should start again after installing the prepared update.
     var relaunch = false
 
     init(app: AppDelegate) {
@@ -74,6 +84,8 @@ final class Updater: NSObject, NSMenuItemValidation {
                     if http.statusCode == 404 { return nil }
                     guard (200..<300).contains(http.statusCode) else { throw UpdateError.download("HTTP \(http.statusCode)") }
                 }
+                // A release document is a few kB; anything far larger is not a GitHub release.
+                guard (data?.count ?? 0) <= 1_000_000 else { throw UpdateError.download("feed too large") }
                 return try UpdateFeed.newerRelease(in: data ?? Data(), than: current)
             }
             DispatchQueue.main.async { self.finishCheck(result, userInitiated: userInitiated) }
@@ -99,6 +111,7 @@ final class Updater: NSObject, NSMenuItemValidation {
     }
 
     private func offer(_ release: UpdateRelease, userInitiated: Bool) {
+        guard !busy, prepared == nil else { return }
         let alert = NSAlert()
         alert.messageText = L("Je k dispozici MacPad ", "MacPad ") + release.version + L("", " is available")
         var detail = L("Nainstalovaná verze: ", "Installed version: ") + currentVersion + "\n"
@@ -128,6 +141,7 @@ final class Updater: NSObject, NSMenuItemValidation {
     }
 
     func install(_ release: UpdateRelease) {
+        guard !busy, prepared == nil else { return }
         let requirement: SecRequirement
         do {
             try Self.checkReplaceable(Bundle.main.bundleURL)
@@ -141,7 +155,7 @@ final class Updater: NSObject, NSMenuItemValidation {
         let identifier = Bundle.main.bundleIdentifier ?? ""
         session.downloadTask(with: release.archiveURL) { location, response, error in
             // The downloaded file is removed when this handler returns, so it is unpacked here.
-            let result = Result { () -> (bundle: URL, directory: URL) in
+            let result = Result { () -> Prepared in
                 if let error { throw error }
                 if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
                     throw UpdateError.download("HTTP \(http.statusCode)")
@@ -152,7 +166,8 @@ final class Updater: NSObject, NSMenuItemValidation {
                 do {
                     let bundle = try Self.unpack(location, into: directory, sha256: release.sha256, identifier: identifier,
                                                  version: release.version, requirement: requirement)
-                    return (bundle, directory)
+                    return Prepared(bundle: bundle, directory: directory, requirement: requirement,
+                                    identifier: identifier, version: release.version)
                 } catch {
                     try? FileManager.default.removeItem(at: directory)
                     throw error
@@ -179,11 +194,17 @@ final class Updater: NSObject, NSMenuItemValidation {
         }
     }
 
-    /// Waits until no dialog, sheet or Save All is in progress, so a prompt or quit never lands inside another flow.
+    /// Runs the action from the run loop once no dialog, sheet, Save All, opening or saving is in progress.
+    /// It must not run inside a main-queue block: terminate's deferred reply waits for session writes that
+    /// finish on the main queue, which GCD does not drain while one of its blocks is still executing.
     private func whenIdle(_ action: @escaping () -> Void) {
-        if NSApp.modalWindow != nil || NSApp.windows.contains(where: { $0.attachedSheet != nil }) || app.editingLocked {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.whenIdle(action) }
-        } else { action() }
+        let busy = NSApp.modalWindow != nil || NSApp.windows.contains(where: { $0.attachedSheet != nil }) || app.editingLocked
+            || app.pendingOpenCount > 0 || app.editors.contains { $0.notes.contains(where: \.saving) }
+        if busy {
+            Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { [weak self] _ in self?.whenIdle(action) }
+        } else {
+            RunLoop.main.perform(inModes: [.default], block: action)
+        }
     }
 
     /// Quitting was cancelled; the verified update stays ready and is installed at the next quit without relaunching.
@@ -193,12 +214,19 @@ final class Updater: NSObject, NSMenuItemValidation {
     func installPrepared(at target: URL = Bundle.main.bundleURL) {
         guard let prepared else { return }
         self.prepared = nil
+        defer { try? FileManager.default.removeItem(at: prepared.directory) }
+        // Another copy may have installed the same or a newer version while this update waited for the quit.
+        if let installed = Self.info(target)?.version, !UpdateFeed.isNewer(prepared.version, than: installed) { return }
         do {
+            // The staged copy sat in a user-writable folder since it was verified, possibly for days.
+            try Self.checkSignature(prepared.bundle, requirement: prepared.requirement)
+            guard let info = Self.info(prepared.bundle), info.identifier == prepared.identifier, info.version == prepared.version
+            else { throw UpdateError.wrongBundle }
             _ = try FileManager.default.replaceItemAt(target, withItemAt: prepared.bundle, backupItemName: nil, options: .usingNewMetadataOnly)
         } catch {
             UserDefaults.standard.set(message(error), forKey: "updateFailure")
+            return
         }
-        try? FileManager.default.removeItem(at: prepared.directory)
         guard relaunch else { return }
         // LaunchServices does not pass our environment on, so a custom notes folder is forwarded explicitly.
         let folder = ProcessInfo.processInfo.environment["MACPAD_SESSION_DIR"].map { ["--env", "MACPAD_SESSION_DIR=" + $0] } ?? []
@@ -215,7 +243,12 @@ final class Updater: NSObject, NSMenuItemValidation {
         alert.informativeText = reason
         alert.addButton(withTitle: L("Otevřít stránku vydání", "Open Release Page"))
         alert.addButton(withTitle: L("Zavřít", "Close"))
-        if alert.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(release.pageURL) }
+        if alert.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(Self.releasePage(release.pageURL)) }
+    }
+
+    /// The feed is not trusted to choose what LaunchServices opens; only GitHub web pages are passed on.
+    static func releasePage(_ url: URL) -> URL {
+        url.scheme == "https" && url.host == "github.com" ? url : releasesPage
     }
 
     private func message(_ error: Error) -> String {
@@ -270,6 +303,8 @@ final class Updater: NSObject, NSMenuItemValidation {
     /// Extracts the archive and returns the app inside it after checking checksum, identity, version, signature and Gatekeeper.
     static func unpack(_ archive: URL, into directory: URL, sha256: String?, identifier: String, version: String,
                        requirement: SecRequirement) throws -> URL {
+        let size = (try FileManager.default.attributesOfItem(atPath: archive.path)[.size] as? NSNumber)?.intValue ?? 0
+        guard size <= 200_000_000 else { throw UpdateError.invalidArchive }
         if let sha256 {
             let digest = SHA256.hash(data: try Data(contentsOf: archive, options: .mappedIfSafe))
             guard digest.map({ String(format: "%02x", $0) }).joined() == sha256 else { throw UpdateError.checksumMismatch }
@@ -281,24 +316,33 @@ final class Updater: NSObject, NSMenuItemValidation {
         ditto.waitUntilExit()
         let apps = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil))?
             .filter { $0.pathExtension == "app" } ?? []
-        guard ditto.terminationStatus == 0, apps.count == 1, let app = apps.first else { throw UpdateError.invalidArchive }
-        guard let bundle = Bundle(url: app), bundle.bundleIdentifier == identifier,
-              bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == version
-        else { throw UpdateError.wrongBundle }
+        guard ditto.terminationStatus == 0, apps.count == 1, let app = apps.first, !hasUnsafeModes(app) else { throw UpdateError.invalidArchive }
+        guard let info = info(app), info.identifier == identifier, info.version == version else { throw UpdateError.wrongBundle }
         try verify(app, requirement: requirement)
         return app
     }
 
+    /// Read from disk each time: Bundle caches Info.plist per path, which would hide a bundle replaced at that path.
+    static func info(_ app: URL) -> (identifier: String, version: String)? {
+        guard let plist = NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist")),
+              let identifier = plist["CFBundleIdentifier"] as? String,
+              let version = plist["CFBundleShortVersionString"] as? String else { return nil }
+        return (identifier, version)
+    }
+
+    /// Signatures do not cover file modes, so a re-zipped genuine build could install group- or world-writable files.
+    static func hasUnsafeModes(_ app: URL) -> Bool {
+        let manager = FileManager.default
+        let paths = [app.path] + ((manager.enumerator(atPath: app.path)?.allObjects as? [String]) ?? []).map { app.path + "/" + $0 }
+        return paths.contains { path in
+            let mode = (try? manager.attributesOfItem(atPath: path)[.posixPermissions] as? NSNumber)?.intValue ?? 0
+            let link = (try? manager.attributesOfItem(atPath: path)[.type] as? FileAttributeType) == .typeSymbolicLink
+            return !link && mode & 0o7022 != 0
+        }
+    }
+
     static func verify(_ app: URL, requirement: SecRequirement) throws {
-        var code: SecStaticCode?
-        var failure: Unmanaged<CFError>?
-        let flags = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate | kSecCSCheckNestedCode)
-        guard SecStaticCodeCreateWithPath(app as CFURL, [], &code) == errSecSuccess, let code else {
-            throw UpdateError.invalidSignature("")
-        }
-        guard SecStaticCodeCheckValidityWithErrors(code, flags, requirement, &failure) == errSecSuccess else {
-            throw UpdateError.invalidSignature(failure.map { ($0.takeRetainedValue() as Error).localizedDescription } ?? "")
-        }
+        try checkSignature(app, requirement: requirement)
         // SecAssessment is not exported to Swift; spctl runs the same Gatekeeper check, including notarization.
         let gatekeeper = Process()
         gatekeeper.executableURL = URL(fileURLWithPath: "/usr/sbin/spctl")
@@ -308,5 +352,17 @@ final class Updater: NSObject, NSMenuItemValidation {
         try gatekeeper.run()
         gatekeeper.waitUntilExit()
         guard gatekeeper.terminationStatus == 0 else { throw UpdateError.invalidSignature("Gatekeeper") }
+    }
+
+    static func checkSignature(_ app: URL, requirement: SecRequirement) throws {
+        var code: SecStaticCode?
+        var failure: Unmanaged<CFError>?
+        let flags = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate | kSecCSCheckNestedCode)
+        guard SecStaticCodeCreateWithPath(app as CFURL, [], &code) == errSecSuccess, let code else {
+            throw UpdateError.invalidSignature("")
+        }
+        guard SecStaticCodeCheckValidityWithErrors(code, flags, requirement, &failure) == errSecSuccess else {
+            throw UpdateError.invalidSignature(failure.map { ($0.takeRetainedValue() as Error).localizedDescription } ?? "")
+        }
     }
 }

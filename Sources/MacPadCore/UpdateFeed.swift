@@ -52,9 +52,10 @@ public enum UpdateFeed {
 
     private static func components(_ version: String) -> [Int]? {
         let parts = version.split(separator: ".", omittingEmptySubsequences: false)
+        // Byte check: a Character range also admits digits with combining marks, which Int() rejects.
         guard !parts.isEmpty, parts.count <= 4,
-              parts.allSatisfy({ !$0.isEmpty && $0.count < 9 && $0.allSatisfy { ("0"..."9").contains($0) } })
+              parts.allSatisfy({ !$0.isEmpty && $0.utf8.count < 9 && $0.utf8.allSatisfy { (48...57).contains($0) } })
         else { return nil }
-        return parts.map { Int($0)! }
+        return parts.compactMap { Int($0) }
     }
 }

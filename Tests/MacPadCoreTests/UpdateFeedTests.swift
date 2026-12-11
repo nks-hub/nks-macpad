@@ -45,5 +45,7 @@ final class UpdateFeedTests: XCTestCase {
         XCTAssertFalse(UpdateFeed.isNewer("2..0", than: "0.1"))
         XCTAssertFalse(UpdateFeed.isNewer("+2", than: "1"))
         XCTAssertFalse(UpdateFeed.isNewer("2", than: "garbage"))
+        XCTAssertFalse(UpdateFeed.isNewer("1\u{301}.0", than: "0.1"))
+        XCTAssertFalse(UpdateFeed.isNewer("\u{0663}", than: "0.1"))
     }
 }

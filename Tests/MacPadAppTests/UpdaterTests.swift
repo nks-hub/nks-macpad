@@ -88,35 +88,89 @@ final class UpdaterTests: XCTestCase {
         }
     }
 
+    /// An ad-hoc signed bundle with its own designated requirement, standing in for a Developer ID build.
+    private func signedApp(in folder: String, version: String) throws -> (app: URL, requirement: SecRequirement) {
+        let app = directory.appendingPathComponent(folder + "/MacPad.app")
+        let macOS = app.appendingPathComponent("Contents/MacOS")
+        try FileManager.default.createDirectory(at: macOS, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: "/usr/bin/true"), to: macOS.appendingPathComponent("MacPad"))
+        let info: [String: Any] = ["CFBundleIdentifier": "com.nkshub.macpad", "CFBundleShortVersionString": version,
+                                   "CFBundlePackageType": "APPL", "CFBundleExecutable": "MacPad"]
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            .write(to: app.appendingPathComponent("Contents/Info.plist"))
+        let codesign = Process()
+        codesign.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        codesign.arguments = ["--force", "--sign", "-", app.path]
+        try codesign.run()
+        codesign.waitUntilExit()
+        XCTAssertEqual(codesign.terminationStatus, 0)
+        var code: SecStaticCode?
+        var requirement: SecRequirement?
+        XCTAssertEqual(SecStaticCodeCreateWithPath(app as CFURL, [], &code), errSecSuccess)
+        XCTAssertEqual(SecCodeCopyDesignatedRequirement(try XCTUnwrap(code), [], &requirement), errSecSuccess)
+        return (app, try XCTUnwrap(requirement))
+    }
+
     @MainActor
-    func testPreparedBundleReplacesTargetOnQuitAndFailureIsReported() throws {
+    func testPreparedBundleIsCheckedAgainBeforeReplacingTargetOnQuit() throws {
         _ = NSApplication.shared
-        let app = AppDelegate(sessionDirectory: directory.appendingPathComponent("Session"))
-        let updater = Updater(app: app)
+        let updater = Updater(app: AppDelegate(sessionDirectory: directory.appendingPathComponent("Session")))
         let installed = try fakeApp(identifier: "com.nkshub.macpad", version: "0.1.0")
-        let staging = directory.appendingPathComponent("Staging", isDirectory: true)
-        let update = staging.appendingPathComponent("MacPad.app/Contents", isDirectory: true)
-        try FileManager.default.createDirectory(at: update, withIntermediateDirectories: true)
-        try Data("new".utf8).write(to: update.appendingPathComponent("marker"))
         UserDefaults.standard.removeObject(forKey: "updateFailure")
         defer { UserDefaults.standard.removeObject(forKey: "updateFailure") }
+        func prepare(_ folder: String, version: String = "9.0.0", tamper: Bool = false) throws -> URL {
+            let (app, requirement) = try signedApp(in: folder, version: version)
+            if tamper {
+                let handle = try FileHandle(forWritingTo: app.appendingPathComponent("Contents/MacOS/MacPad"))
+                try handle.seekToEnd()
+                try handle.write(contentsOf: Data("injected".utf8))
+                try handle.close()
+            }
+            updater.prepared = Updater.Prepared(bundle: app, directory: app.deletingLastPathComponent(), requirement: requirement,
+                                                identifier: "com.nkshub.macpad", version: "9.0.0")
+            return app.deletingLastPathComponent()
+        }
 
-        updater.prepared = (staging.appendingPathComponent("MacPad.app"), staging)
+        // Changed after verification: refused, the installed app stays.
+        let tampered = try prepare("Tampered", tamper: true)
+        updater.installPrepared(at: installed)
+        XCTAssertNotNil(UserDefaults.standard.string(forKey: "updateFailure"))
+        XCTAssertEqual(Updater.info(installed)?.version, "0.1.0")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: tampered.path))
+
+        UserDefaults.standard.removeObject(forKey: "updateFailure")
         updater.relaunch = true
         updater.terminationCancelled()
         XCTAssertFalse(updater.relaunch)
+        let staged = try prepare("Staged")
         updater.installPrepared(at: installed)
         XCTAssertNil(updater.prepared)
-        XCTAssertEqual(try String(contentsOf: installed.appendingPathComponent("Contents/marker")), "new")
-        XCTAssertFalse(FileManager.default.fileExists(atPath: installed.appendingPathComponent("Contents/Info.plist").path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: staging.path))
         XCTAssertNil(UserDefaults.standard.string(forKey: "updateFailure"))
+        XCTAssertEqual(Updater.info(installed)?.version, "9.0.0")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: installed.appendingPathComponent("Contents/MacOS/MacPad").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staged.path))
 
-        let second = directory.appendingPathComponent("Second", isDirectory: true)
-        try FileManager.default.createDirectory(at: second.appendingPathComponent("MacPad.app"), withIntermediateDirectories: true)
-        updater.prepared = (second.appendingPathComponent("MacPad.app"), second)
-        updater.installPrepared(at: directory.appendingPathComponent("Missing/MacPad.app"))
-        XCTAssertNotNil(UserDefaults.standard.string(forKey: "updateFailure"))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: second.path))
+        // The same or a newer version is already installed: nothing is replaced and nothing is reported.
+        let again = try prepare("Again")
+        let before = try FileManager.default.attributesOfItem(atPath: installed.path)[.systemFileNumber] as? NSNumber
+        updater.installPrepared(at: installed)
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: installed.path)[.systemFileNumber] as? NSNumber, before)
+        XCTAssertNil(UserDefaults.standard.string(forKey: "updateFailure"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: again.path))
+    }
+
+    func testGroupWritableFilesInArchiveAreRefusedAndReleasePageStaysOnGitHub() throws {
+        let app = try fakeApp(identifier: "com.nkshub.macpad", version: "9.0.0")
+        try FileManager.default.setAttributes([.posixPermissions: 0o666], ofItemAtPath: app.appendingPathComponent("Contents/Info.plist").path)
+        XCTAssertTrue(Updater.hasUnsafeModes(app))
+        let archive = try zip(app, name: "Writable.zip")
+        XCTAssertThrowsError(try Updater.unpack(archive, into: try target(), sha256: nil, identifier: "com.nkshub.macpad",
+                                                version: "9.0.0", requirement: try requirement("anchor apple generic"))) {
+            guard case UpdateError.invalidArchive = $0 else { return XCTFail("\($0)") }
+        }
+        XCTAssertEqual(Updater.releasePage(URL(string: "file:///Applications/Calculator.app")!), Updater.releasesPage)
+        XCTAssertEqual(Updater.releasePage(URL(string: "https://example.com/x")!), Updater.releasesPage)
+        let page = URL(string: "https://github.com/nks-hub/nks-macpad/releases/tag/v9.0.0")!
+        XCTAssertEqual(Updater.releasePage(page), page)
     }
 }
